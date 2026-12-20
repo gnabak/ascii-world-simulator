@@ -1,0 +1,16 @@
+[package]
+name = "ascii-render"
+description = "Raster, encoders and cell grids: turns drawings into monospace text."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ascii-contracts.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
