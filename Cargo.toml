@@ -24,7 +24,6 @@ ascii-core = { path = "crates/ascii-core" }
 ascii-experiments = { path = "crates/ascii-experiments" }
 libm = "0.2"
 proptest = "1"
-insta = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

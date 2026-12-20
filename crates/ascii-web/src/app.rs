@@ -2,14 +2,24 @@
 //! `wasm_bindgen` wrapper in `lib.rs` only forwards calls.
 
 use ascii_contracts::{ensures, requires};
-use ascii_core::{ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
+use ascii_core::{MAX_TICKS_PER_FRAME, ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
 use ascii_experiments::{REGISTRY, find, runner};
-use ascii_render::{CellGrid, Invariant, Mode};
+use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode};
 use std::fmt::Write as _;
 
 /// Colour sentinel for "no colour" in the flat arrays handed to JavaScript.
 pub const NO_COLOR: u32 = 0xFFFF_FFFF;
 
+/// Largest grid side, in cells, the page may ask for.
+pub const MAX_GRID_SIDE: usize = 1024;
+
+/// Packs a colour as `0xRRGGBB`, or [`NO_COLOR`] when there is none.
+fn pack(c: Option<ascii_render::Rgb>) -> u32 {
+    c.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32)
+}
+
+/// Everything the page shows: the experiment's runner, the render mode and
+/// the grid size, plus the last drawn frame.
 pub struct App {
     exp_id: &'static str,
     runner: Runner,
@@ -52,7 +62,7 @@ impl App {
         };
         let mode = query_get(query, "mode").and_then(Mode::from_name).unwrap_or(Mode::Braille);
         let params = ParamValues::from_query(reg.meta.params, query).map_err(|e| e.to_string())?;
-        Ok(App {
+        let mut app = App {
             exp_id: reg.meta.id,
             runner: runner(reg, params, seed),
             mode,
@@ -60,7 +70,27 @@ impl App {
             rows: 24,
             cell_aspect: 0.5,
             grid: CellGrid::new(80, 24),
-        })
+        };
+        app.redraw();
+        Ok(app)
+    }
+
+    /// Whether `resize` accepts these values: each side in `1..=MAX_GRID_SIDE`
+    /// and the cell aspect (width / height) in the renderer's range.
+    pub fn valid_size(cols: usize, rows: usize, cell_aspect: f64) -> bool {
+        (1..=MAX_GRID_SIDE).contains(&cols)
+            && (1..=MAX_GRID_SIDE).contains(&rows)
+            && (CELL_ASPECT_MIN..=CELL_ASPECT_MAX).contains(&cell_aspect)
+    }
+
+    /// `resize` for untrusted input: does nothing and returns `false` when
+    /// [`App::valid_size`] rejects the values.
+    pub fn try_resize(&mut self, cols: usize, rows: usize, cell_aspect: f64) -> bool {
+        let ok = App::valid_size(cols, rows, cell_aspect);
+        if ok {
+            self.resize(cols, rows, cell_aspect);
+        }
+        ok
     }
 
     /// The query string that reproduces the current run.
@@ -74,19 +104,20 @@ impl App {
         q
     }
 
-    #[requires(cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024)]
-    #[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
+    /// Change the grid size and redraw at once (so a paused page is not blank).
+    #[requires(App::valid_size(cols, rows, cell_aspect))]
     #[ensures(|_: &()| self.grid.cols() == cols && self.grid.rows() == rows)]
     pub fn resize(&mut self, cols: usize, rows: usize, cell_aspect: f64) {
         self.cols = cols;
         self.rows = rows;
         self.cell_aspect = cell_aspect;
-        self.grid = CellGrid::new(cols, rows);
+        self.redraw();
     }
 
     /// Advance by wall-clock seconds (negative or non-finite input counts as 0,
     /// since browsers can report odd frame times) and redraw.
-    #[ensures(|_: &u32| self.grid.invariant())]
+    /// Returns the number of ticks run.
+    #[ensures(|n: &u32| *n <= MAX_TICKS_PER_FRAME && self.grid.cols() == self.cols && self.grid.rows() == self.rows)]
     pub fn frame(&mut self, real_dt: f64) -> u32 {
         let dt = if real_dt.is_finite() && real_dt > 0.0 { real_dt.min(1.0) } else { 0.0 };
         let n = self.runner.advance(dt);
@@ -94,32 +125,29 @@ impl App {
         n
     }
 
+    /// Draw the current state at the current size and mode.
     pub fn redraw(&mut self) {
         self.grid = self.runner.render(self.cols, self.rows, self.mode, self.cell_aspect);
     }
 
+    /// The last drawn frame.
     pub fn grid(&self) -> &CellGrid {
         &self.grid
     }
 
+    /// Code points of the frame, row-major: index `row * cols + col`.
     pub fn chars(&self) -> Vec<u32> {
         self.grid.cells().iter().map(|c| c.ch as u32).collect()
     }
 
+    /// Foreground colours, same layout as [`App::chars`], packed `0xRRGGBB` or [`NO_COLOR`].
     pub fn fg(&self) -> Vec<u32> {
-        self.grid
-            .cells()
-            .iter()
-            .map(|c| c.fg.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32))
-            .collect()
+        self.grid.cells().iter().map(|c| pack(c.fg)).collect()
     }
 
+    /// Background colours, same layout and packing as [`App::fg`].
     pub fn bg(&self) -> Vec<u32> {
-        self.grid
-            .cells()
-            .iter()
-            .map(|c| c.bg.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32))
-            .collect()
+        self.grid.cells().iter().map(|c| pack(c.bg)).collect()
     }
 
     pub fn toggle_pause(&mut self) -> bool {

@@ -29,11 +29,9 @@ impl WebApp {
         self.inner.to_query()
     }
 
-    /// Ignores sizes outside 1..=1024 instead of trapping.
-    pub fn resize(&mut self, cols: usize, rows: usize, cell_aspect: f64) {
-        if (1..=1024).contains(&cols) && (1..=1024).contains(&rows) && cell_aspect.is_finite() && cell_aspect > 0.0 {
-            self.inner.resize(cols, rows, cell_aspect);
-        }
+    /// Returns `false` and changes nothing for values `App::valid_size` rejects.
+    pub fn resize(&mut self, cols: usize, rows: usize, cell_aspect: f64) -> bool {
+        self.inner.try_resize(cols, rows, cell_aspect)
     }
 
     pub fn frame(&mut self, real_dt: f64) -> u32 {
