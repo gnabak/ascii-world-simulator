@@ -96,7 +96,7 @@ impl Ball {
     /// Kinetic plus potential energy of all balls, 1 kg each, measured from
     /// the resting height (centre at y = r).
     pub fn energy(&self) -> f64 {
-        todo!()
+        self.bodies.iter().map(|b| 0.5 * (b.vx * b.vx + b.vy * b.vy) + self.g * (b.y - self.r)).sum()
     }
 
     /// One wall collision: reflect and damp the velocity component, clamp the
@@ -105,7 +105,21 @@ impl Ball {
     #[ensures(|r: &(f64, f64)| r.0 >= lo && r.0 <= hi)]
     #[ensures(|r: &(f64, f64)| r.1.abs() <= v.abs())]
     fn bounce(p: f64, v: f64, lo: f64, hi: f64, e: f64) -> (f64, f64) {
-        todo!()
+        if p < lo {
+            (lo, if v < 0.0 { -v * e } else { v })
+        } else if p > hi {
+            (hi, if v > 0.0 { -v * e } else { v })
+        } else {
+            (p, v)
+        }
+    }
+
+    fn clamp_inside(&mut self) {
+        let r = self.r;
+        for b in &mut self.bodies {
+            b.x = b.x.clamp(r, WIDTH - r);
+            b.y = b.y.clamp(r, HEIGHT - r);
+        }
     }
 }
 
@@ -115,35 +129,95 @@ impl Experiment for Ball {
     }
 
     fn reset(&mut self, params: &ParamValues, seed: u64) {
-        todo!()
+        self.params = params.clone();
+        self.seed = seed;
+        self.g = params.float("g");
+        self.e = params.float("e");
+        self.r = params.float("r");
+        let n = params.int("n").clamp(1, MAX_BALLS as i64) as usize;
+        let mut rng = Pcg32::new(seed);
+        let r = self.r;
+        self.bodies = (0..n)
+            .map(|_| Body {
+                x: rng.range(r, WIDTH - r),
+                y: rng.range(HEIGHT * 0.4, HEIGHT - r),
+                vx: rng.range(-4.0, 4.0),
+                vy: rng.range(-1.0, 3.0),
+            })
+            .collect();
     }
 
     fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
-        todo!()
+        let mut next = self.params.clone();
+        next.set(PARAMS, key, value)?;
+        if key == "n" {
+            // A new ball count needs new balls: start over with the same seed.
+            self.reset(&next, self.seed);
+            return Ok(());
+        }
+        self.params = next;
+        self.g = self.params.float("g");
+        self.e = self.params.float("e");
+        self.r = self.params.float("r");
+        self.clamp_inside();
+        Ok(())
     }
 
     fn step(&mut self, dt: f64) {
-        todo!()
+        let (g, e, r) = (self.g, self.e, self.r);
+        for b in &mut self.bodies {
+            b.vy -= g * dt;
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            (b.x, b.vx) = Ball::bounce(b.x, b.vx, r, WIDTH - r, e);
+            (b.y, b.vy) = Ball::bounce(b.y, b.vy, r, HEIGHT - r, e);
+        }
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        todo!()
+        let wall = Some(Rgb::new(110, 118, 129));
+        let corners = [(0.0, 0.0), (WIDTH, 0.0), (WIDTH, HEIGHT), (0.0, HEIGHT)];
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            let (x0, y0) = view.to_px(a.0, a.1);
+            let (x1, y1) = view.to_px(b.0, b.1);
+            // Snap the outline to pixel centres so it is one pixel thick and
+            // never clipped at the raster edge.
+            let snap = |v: f64, max: f64| (v.floor() + 0.5).clamp(0.5, max - 0.5);
+            let (w, h) = (raster.width() as f64, raster.height() as f64);
+            raster.line(snap(x0, w), snap(y0, h), snap(x1, w), snap(y1, h), 1.0, wall);
+        }
+        for (i, b) in self.bodies.iter().enumerate() {
+            let (cx, cy) = view.to_px(b.x, b.y);
+            let c = Some(PALETTE[i % PALETTE.len()]);
+            raster.ellipse(cx, cy, self.r * view.scale_x(), self.r * view.scale_y(), 1.0, 0.35, c);
+        }
     }
 
     fn metrics(&self) -> Vec<Metric> {
-        todo!()
+        let vmax = self.bodies.iter().map(|b| (b.vx * b.vx + b.vy * b.vy).sqrt()).fold(0.0, f64::max);
+        vec![
+            Metric { name: "energy", value: self.energy(), unit: "J" },
+            Metric { name: "fastest", value: vmax, unit: "m/s" },
+            Metric { name: "balls", value: self.bodies.len() as f64, unit: "" },
+        ]
     }
 
     fn state(&self) -> Vec<f64> {
-        todo!()
+        let mut s = vec![self.g, self.e, self.r];
+        for b in &self.bodies {
+            s.extend([b.x, b.y, b.vx, b.vy]);
+        }
+        s
     }
 
     fn invariant(&self) -> bool {
-        todo!()
+        let r = self.r;
+        (1..=MAX_BALLS).contains(&self.bodies.len())
+            && self.bodies.iter().all(|b| {
+                [b.x, b.y, b.vx, b.vy].iter().all(|v| v.is_finite())
+                    && (r..=WIDTH - r).contains(&b.x)
+                    && (r..=HEIGHT - r).contains(&b.y)
+            })
     }
 }
-
-#[allow(unused)]
-const _: [Rgb; 6] = PALETTE;
-#[allow(unused)]
-fn _unused(_: Pcg32) {}

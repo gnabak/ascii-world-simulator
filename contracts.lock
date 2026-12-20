@@ -43,6 +43,9 @@ crates/ascii-core/src/runner.rs :: Runner::set_param :: ensures :: | r : & Resul
 crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024
 crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0
 crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid | g . cols () == cols && g . rows () == rows && g . invariant ()
+crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi && p . is_finite () && v . is_finite () && (0.0 ..= 1.0) . contains (& e)
+crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
+crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 1 . abs () <= v . abs ()
 crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
@@ -110,6 +113,10 @@ crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64)
 9fc57a5de47036781218e3564f0e316479a6202333adbd590ebed79df46e6a09 crates/ascii-contracts/src/lib.rs
 4affa16ac73a50551f6036e3b1aaddac97a49866674a8951b3fc5cd2a1656411 crates/ascii-contracts/tests/contracts_spec.rs
 77a9b111941ca37b93c669e7468e74795ccce3f027c2830975098e59e0afbb99 crates/ascii-core/tests/core_spec.rs
+82d0ff76a6bfc0fabb70a6a1598dea72f7edc6590be23bb96dca0fbb463ce4a5 crates/ascii-experiments/src/ball/checks.rs
+006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
+497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
+a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
 0daf67100c9b13bf0b0b7b49c6adcd245428afe0226fb42097d0105ffb5ac533 crates/ascii-render/tests/render_spec.rs
 87a50dcc457d3d99a8e4d986afff8c51e157b9f0d9d339d8eac51e7e364c8a10 spec/tla/Runner.cfg
 6ef3af2cf986cfb71947f12ce633965018082f67c749793ca4dc1a4bdde096ce spec/tla/Runner.tla
