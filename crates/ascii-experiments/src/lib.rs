@@ -1,0 +1,33 @@
+//! Registered experiments.
+//!
+//! To add one: `cargo xtask new-experiment <id>` (or copy `ball/`), implement
+//! `Experiment`, write its acceptance checks in `checks.rs`, and add it to
+//! [`REGISTRY`]. The conformance tests run every registered experiment
+//! automatically.
+
+pub mod ball;
+pub mod check;
+
+use ascii_core::{Experiment, ParamValues, Registration, Runner};
+pub use check::{Check, CheckResult};
+
+/// Every experiment, in gallery order.
+pub static REGISTRY: &[Registration] = &[Registration { meta: &ball::META, build: ball::Ball::boxed }];
+
+/// Acceptance checks per experiment id.
+pub fn checks_for(id: &str) -> &'static [Check] {
+    match id {
+        "ball" => ball::checks::CHECKS,
+        _ => &[],
+    }
+}
+
+pub fn find(id: &str) -> Option<&'static Registration> {
+    REGISTRY.iter().find(|r| r.meta.id == id)
+}
+
+/// A runner for a registered experiment with the given params and seed.
+pub fn runner(reg: &Registration, params: ParamValues, seed: u64) -> Runner {
+    let exp: Box<dyn Experiment> = (reg.build)();
+    Runner::new(exp, params, seed)
+}

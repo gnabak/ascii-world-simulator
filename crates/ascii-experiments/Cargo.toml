@@ -1,0 +1,18 @@
+[package]
+name = "ascii-experiments"
+description = "The registered experiments and their acceptance checks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ascii-contracts.workspace = true
+ascii-core.workspace = true
+ascii-render.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
