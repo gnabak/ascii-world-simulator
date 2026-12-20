@@ -5,5 +5,5 @@
 # exits 0 if there are any: such PRs are merged by the owner, not by
 # automerge. Exits 1 when none match. Cases: needs-owner-merge.test.sh.
 set -euo pipefail
-pattern='^(\.github/|\.claude/|\.cargo/|xtask/|Cargo\.toml$|\.mcp\.json$|crates/ascii-web/build-site\.sh$|crates/ascii-web/smoke\.mjs$)|(^|/)(AGENTS|CLAUDE)(\.local)?\.md$'
+pattern='^(\.github/|\.cargo/|xtask/|Cargo\.toml$|\.mcp\.json$|crates/ascii-web/build-site\.sh$|crates/ascii-web/smoke\.mjs$)|(^|/)(\.claude/|(AGENTS|CLAUDE)(\.local)?\.md$)'
 grep -E "$pattern"

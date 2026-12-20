@@ -20,6 +20,7 @@ case_ owner CLAUDE.md
 case_ owner CLAUDE.local.md
 case_ owner crates/ascii-core/CLAUDE.md
 case_ owner crates/x/AGENTS.md
+case_ owner crates/x/.claude/skills/a/SKILL.md
 case_ owner crates/ascii-web/build-site.sh
 case_ owner crates/ascii-web/smoke.mjs
 case_ auto crates/ascii-core/src/lib.rs docs/reviews/pr-11-x.md
@@ -27,5 +28,6 @@ case_ auto README.md contracts.lock Cargo.lock
 case_ auto crates/ascii-core/Cargo.toml
 case_ auto crates/ascii-web/www/main.js
 case_ auto docs/AGENTS.md.bak my.github/x xCLAUDE.md notCargo.toml
+case_ auto Cargo.toml.bak crates/x.claude/y
 case_ auto ""
 [ "$fails" -eq 0 ] && echo "needs-owner-merge: all cases pass" || exit 1

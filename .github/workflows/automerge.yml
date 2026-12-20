@@ -62,6 +62,7 @@ jobs:
           # The files API lists at most 3000 files; with more, the list may miss a
           # gated path, so such a PR is left for the owner.
           changed=$(gh api "repos/$REPO/pulls/$number" --jq .changed_files)
+          [[ $changed =~ ^[0-9]+$ ]] || { echo "::error::changed_files is not an integer ($changed); not merging"; exit 1; }
           rows=$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[] | [.filename, (.previous_filename // "")] | @tsv')
           listed=$(grep -c . <<<"$rows" || true)
           files=$(tr '\t' '\n' <<<"$rows")
