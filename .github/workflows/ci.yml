@@ -31,6 +31,8 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - name: Owner-merge path rule
+        run: .github/scripts/needs-owner-merge.test.sh
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

@@ -72,7 +72,7 @@ pub fn ramp_index(v: f32, len: usize) -> usize { ... }
 
 Small and focused: one crate or one concern per PR. Branch names follow `pr/NN-short-slug`.
 
-Every PR goes through the review loop described in `CLAUDE.md` and leaves its report in `docs/reviews/pr-NN-short-slug.md`. The `ci` workflow (`verify`, `tla`, `lock-guard`, `review-gate`) must pass; the `automerge` workflow then merges the PR, except a PR that changes CI, agent instructions or build and check tooling (`.github/scripts/needs-owner-merge.sh`), which the owner merges by hand.
+Every PR goes through the review loop described in `CLAUDE.md` and leaves its report in `docs/reviews/pr-NN-short-slug.md`. The `ci` workflow (`verify`, `tla`, `lock-guard`, `review-gate`) must pass; the `automerge` workflow then merges the PR, except a PR that changes CI, agent instructions or configuration, build and check tooling or the root `Cargo.toml` (`.github/scripts/needs-owner-merge.sh`), which the owner merges by hand.
 
 ## Definition of done
 
