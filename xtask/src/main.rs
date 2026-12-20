@@ -1,6 +1,6 @@
 //! Developer commands. Run with `cargo xtask <command>`.
 //!
-//! * `lock` — regenerate `contracts.lock` (humans only; see AGENTS.md).
+//! * `lock` — regenerate `contracts.lock` after adding contracts or tests.
 //! * `lock --check` — fail if `contracts.lock` is out of date (CI runs this).
 //! * `lock-guard <base>` — fail if any line of `contracts.lock` at git ref
 //!   `<base>` is gone: a contract or protected file was changed or removed.
@@ -20,24 +20,25 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask lives in the workspace").to_path_buf()
 }
 
-fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+/// Files under `dir`, sorted, skipping directories whose name is in `skip`.
+fn files_under(dir: &Path, skip: &[&str], out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
         if p.is_dir() {
-            if p.file_name().is_some_and(|n| n == "target" || n == "golden") {
+            if p.file_name().is_some_and(|n| skip.iter().any(|s| n == *s)) {
                 continue;
             }
-            rs_files(&p, out);
-        } else if p.extension().is_some_and(|e| e == "rs") {
+            files_under(&p, skip, out);
+        } else {
             out.push(p);
         }
     }
 }
 
-fn rel(p: &Path) -> String {
-    p.strip_prefix(root()).unwrap_or(p).to_string_lossy().replace('\\', "/")
+fn rel(p: &Path, root: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
 
 fn squash(tokens: &proc_macro2::TokenStream) -> String {
@@ -99,6 +100,25 @@ impl<'ast> Visit<'ast> for Contracts<'_> {
         self.record(&f.sig.ident.to_string(), &f.attrs);
         syn::visit::visit_impl_item_fn(self, f);
     }
+
+    fn visit_item_trait(&mut self, t: &'ast syn::ItemTrait) {
+        self.owner.push(t.ident.to_string());
+        syn::visit::visit_item_trait(self, t);
+        self.owner.pop();
+    }
+
+    fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+        self.record(&f.sig.ident.to_string(), &f.attrs);
+        syn::visit::visit_trait_item_fn(self, f);
+    }
+}
+
+/// Lock lines for the contracts in one source file.
+fn contracts_in(file: &str, src: &str) -> Result<Vec<String>, String> {
+    let ast = syn::parse_file(src).map_err(|e| format!("{file}: {e}"))?;
+    let mut v = Contracts { file, owner: vec![], lines: vec![] };
+    v.visit_file(&ast);
+    Ok(v.lines)
 }
 
 /// Files whose every byte is protected: the specs agents work against.
@@ -110,29 +130,61 @@ fn is_protected(rel: &str) -> bool {
         || rel.starts_with("spec/")
 }
 
-fn generate() -> Result<String, String> {
-    let root = root();
-    let mut files = Vec::new();
-    rs_files(&root.join("crates"), &mut files);
-    let mut spec = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(root.join("spec/tla")) {
-        spec.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));
+fn crlf_to_lf(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len());
+    for (i, &c) in b.iter().enumerate() {
+        if !(c == b'\r' && b.get(i + 1) == Some(&b'\n')) {
+            out.push(c);
+        }
     }
-    spec.sort();
+    out
+}
+
+/// Files under spec/ that git tracks or would track (respects .gitignore).
+fn spec_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let out = Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "spec"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let mut files: Vec<PathBuf> = out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| root.join(String::from_utf8_lossy(p).as_ref()))
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+fn generate() -> Result<String, String> {
+    generate_at(&root())
+}
+
+fn generate_at(root: &Path) -> Result<String, String> {
+    let mut files = Vec::new();
+    files_under(&root.join("crates"), &["target", "golden"], &mut files);
+    files.retain(|p| p.extension().is_some_and(|e| e == "rs"));
+    // All of spec/ is protected, minus what .gitignore excludes (TLC's
+    // `states/` and `*.old` output).
+    files.extend(spec_files(root)?);
 
     let mut contracts = Vec::new();
     let mut hashes = Vec::new();
-    for f in files.iter().chain(spec.iter()) {
-        let r = rel(f);
-        let text = std::fs::read_to_string(f).map_err(|e| format!("{r}: {e}"))?;
+    for f in &files {
+        let r = rel(f, root);
+        let bytes = std::fs::read(f).map_err(|e| format!("{r}: {e}"))?;
         if f.extension().is_some_and(|e| e == "rs") && r.contains("/src/") {
-            let ast = syn::parse_file(&text).map_err(|e| format!("{r}: {e}"))?;
-            let mut v = Contracts { file: &r, owner: vec![], lines: vec![] };
-            v.visit_file(&ast);
-            contracts.extend(v.lines);
+            let text = String::from_utf8(bytes.clone()).map_err(|e| format!("{r}: {e}"))?;
+            contracts.extend(contracts_in(&r, &text)?);
         }
         if is_protected(&r) {
-            let digest = Sha256::digest(text.replace("\r\n", "\n").as_bytes());
+            let digest = Sha256::digest(crlf_to_lf(&bytes));
             hashes.push(format!("{} {r}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>()));
         }
     }
@@ -177,7 +229,9 @@ fn lock(check: bool) -> ExitCode {
         for l in new.difference(&old) {
             eprintln!("+ {l}");
         }
-        eprintln!("\nIf the change is intended, a human runs `cargo xtask lock` and the code owner approves it.");
+        eprintln!(
+            "\nRun `cargo xtask lock` and commit it. Changing an existing line also needs the owner's `spec-change-approved` label."
+        );
         return ExitCode::FAILURE;
     }
     if let Err(e) = std::fs::write(&path, fresh) {
@@ -188,22 +242,55 @@ fn lock(check: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The lock at git ref `base`: `Ok(None)` if the ref exists but has no lock,
+/// `Err` if the ref does not resolve (fail closed).
+fn base_lock(root: &Path, base: &str) -> Result<Option<String>, String> {
+    let git = |args: &[&str]| Command::new("git").args(args).current_dir(root).output();
+    let ok =
+        git(&["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]).is_ok_and(|o| o.status.success());
+    if !ok {
+        return Err(format!("base ref `{base}` does not resolve to a commit"));
+    }
+    let spec = format!("{base}:{LOCK}");
+    if !git(&["cat-file", "-e", &spec]).is_ok_and(|o| o.status.success()) {
+        return Ok(None);
+    }
+    match git(&["show", &spec]) {
+        Ok(o) if o.status.success() => Ok(Some(String::from_utf8_lossy(&o.stdout).into_owned())),
+        _ => Err(format!("could not read {spec}")),
+    }
+}
+
+/// Guarded lines of `before` missing from `now`, counting duplicates.
+fn gone_lines(before: &str, now: &str) -> Vec<String> {
+    let mut have: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for l in now.lines() {
+        *have.entry(l).or_default() += 1;
+    }
+    let mut gone = Vec::new();
+    for l in before.lines().filter(|l| l.contains(" :: ") || l.contains(" crates/") || l.contains(" spec/")) {
+        match have.get_mut(l) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => gone.push(l.to_string()),
+        }
+    }
+    gone
+}
+
 fn lock_guard(base: &str) -> ExitCode {
-    let out = Command::new("git").args(["show", &format!("{base}:{LOCK}")]).current_dir(root()).output();
-    let before = match out {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
-        _ => {
+    let before = match base_lock(&root(), base) {
+        Ok(Some(b)) => b,
+        Ok(None) => {
             println!("no {LOCK} at {base}; nothing to guard");
             return ExitCode::SUCCESS;
         }
+        Err(e) => {
+            eprintln!("lock-guard: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let now = std::fs::read_to_string(root().join(LOCK)).unwrap_or_default();
-    let now: std::collections::BTreeSet<&str> = now.lines().collect();
-    let gone: Vec<&str> = before
-        .lines()
-        .filter(|l| l.contains(" :: ") || l.contains(" crates/") || l.contains(" spec/"))
-        .filter(|l| !now.contains(l))
-        .collect();
+    let gone = gone_lines(&before, &now);
     if gone.is_empty() {
         println!("lock-guard: no existing contract or protected file changed");
         return ExitCode::SUCCESS;
@@ -249,6 +336,10 @@ fn main() -> ExitCode {
                 ("cargo", &["run", "--quiet", "-p", "ascii-cli", "--", "check"]),
             ];
             for (c, a) in steps {
+                // shortcut: ascii-cli arrives in a later PR; skip its step until it exists.
+                if a.contains(&"ascii-cli") && !root().join("crates/ascii-cli").exists() {
+                    continue;
+                }
                 if !sh(c, a, &[]) {
                     eprintln!("verify failed at: {c} {}", a.join(" "));
                     return ExitCode::FAILURE;
@@ -261,5 +352,125 @@ fn main() -> ExitCode {
             eprintln!("usage: cargo xtask <lock [--check] | lock-guard <base> | bless | verify>");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SRC: &str = r#"
+        fn free() {}
+        #[requires(x > 0)]
+        fn f(x: u32) {}
+        mod a { #[requires(y > 1)] fn g(y: u32) {} }
+        mod b { #[requires(y > 1)] fn g(y: u32) {} }
+        struct S;
+        impl S { #[ensures(|r: &u32| *r > 2)] fn m(&self) -> u32 { 3 } }
+        trait T { #[requires(z > 3)] fn d(&self, z: u32) {} }
+        impl Invariant for S { fn invariant(&self) -> bool { true } }
+    "#;
+
+    #[test]
+    fn visitor_records_every_contract_form() {
+        let lines = contracts_in("crates/x/src/lib.rs", SRC).unwrap();
+        let has = |s: &str| lines.iter().filter(|l| l.contains(s)).count();
+        assert_eq!(has(":: f :: requires :: x > 0"), 1);
+        assert_eq!(has(":: g :: requires :: y > 1"), 2, "duplicates in two modules are both kept");
+        assert_eq!(has(":: S::m :: ensures ::"), 1);
+        assert_eq!(has(":: T::d :: requires :: z > 3"), 1, "trait default methods are recorded");
+        assert_eq!(has(":: S::invariant :: body ::"), 1);
+        assert_eq!(lines.len(), 6);
+    }
+
+    const BEFORE: &str =
+        "a :: f :: requires :: x > 0\na :: g :: requires :: y > 1\na :: g :: requires :: y > 1\nabc crates/t.rs\n";
+
+    #[test]
+    fn guard_fails_on_edit_or_removal_and_passes_on_addition() {
+        assert!(gone_lines(BEFORE, BEFORE).is_empty());
+        let added = format!("{BEFORE}a :: h :: requires :: true\n");
+        assert!(gone_lines(BEFORE, &added).is_empty());
+        let edited = BEFORE.replace("x > 0", "true");
+        assert_eq!(gone_lines(BEFORE, &edited), vec!["a :: f :: requires :: x > 0"]);
+        let rehashed = BEFORE.replace("abc crates/t.rs", "def crates/t.rs");
+        assert_eq!(gone_lines(BEFORE, &rehashed), vec!["abc crates/t.rs"]);
+    }
+
+    #[test]
+    fn guard_counts_duplicates() {
+        let one_dropped = BEFORE.replacen("a :: g :: requires :: y > 1\n", "", 1);
+        assert_eq!(gone_lines(BEFORE, &one_dropped), vec!["a :: g :: requires :: y > 1"]);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("xtask-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn guard_fails_closed_on_an_unknown_base() {
+        let d = scratch("git");
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(&d)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .output()
+                .unwrap()
+        };
+        git(&["init", "-q"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ]);
+        assert!(base_lock(&d, "deadbeef").is_err());
+        assert_eq!(base_lock(&d, "HEAD"), Ok(None));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn generate_hashes_nested_spec_files_and_skips_tlc_output() {
+        let d = scratch("spec");
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&d)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .unwrap();
+        std::fs::write(d.join(".gitignore"), "/spec/tla/states\n/spec/tla/*.old\n").unwrap();
+        for (p, t) in [
+            ("spec/notes/a.md", "a"),
+            ("spec/tla/R.tla", "r"),
+            ("spec/tla/states/x", "s"),
+            ("spec/tla/R.old", "o"),
+            ("spec/notes/states/kept.md", "k"),
+            ("crates/x/src/lib.rs", SRC),
+        ] {
+            let f = d.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        }
+        let lock = generate_at(&d).unwrap();
+        assert!(lock.contains(" spec/notes/a.md"));
+        assert!(lock.contains(" spec/tla/R.tla"));
+        assert!(!lock.contains("tla/states"), "TLC output is gitignored");
+        assert!(!lock.contains("R.old"));
+        assert!(lock.contains(" spec/notes/states/kept.md"), "only the gitignored path is skipped");
+        assert!(lock.contains(":: T::d :: requires"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

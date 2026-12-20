@@ -14,9 +14,11 @@ pub struct WorldRect {
 
 impl WorldRect {
     pub fn is_well_formed(&self) -> bool {
-        [self.x_min, self.x_max, self.y_min, self.y_max].iter().all(|v| v.is_finite())
-            && self.x_max > self.x_min
-            && self.y_max > self.y_min
+        use ascii_render::{MAX_COORD, MAX_EXTENT, MIN_EXTENT};
+        // Exactly what `View::fit` accepts, so every well-formed world can be drawn.
+        [self.x_min, self.x_max, self.y_min, self.y_max].iter().all(|v| v.is_finite() && v.abs() <= MAX_COORD)
+            && (MIN_EXTENT..=MAX_EXTENT).contains(&(self.x_max - self.x_min))
+            && (MIN_EXTENT..=MAX_EXTENT).contains(&(self.y_max - self.y_min))
     }
 }
 

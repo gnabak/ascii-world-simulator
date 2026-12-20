@@ -43,7 +43,7 @@ pub fn requires(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut func = parse_macro_input!(item as ItemFn);
     let text = normalise(&cond.to_token_stream());
     let name = func.sig.ident.to_string();
-    let body = &func.block;
+    let stmts = &func.block.stmts;
 
     let checked: syn::Block = parse_quote!({
         #[cfg(debug_assertions)]
@@ -56,7 +56,7 @@ pub fn requires(attr: TokenStream, item: TokenStream) -> TokenStream {
                 );
             }
         };
-        #body
+        #(#stmts)*
     });
     *func.block = checked;
 
