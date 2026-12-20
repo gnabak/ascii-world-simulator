@@ -1,6 +1,6 @@
 //! Registered experiments.
 //!
-//! To add one: `cargo xtask new-experiment <id>` (or copy `ball/`), implement
+//! To add one: copy `ball/`, implement
 //! `Experiment`, write its acceptance checks in `checks.rs`, and add it to
 //! [`REGISTRY`]. The conformance tests run every registered experiment
 //! automatically.
