@@ -28,14 +28,23 @@ impl View {
     #[ensures(|v: &View| v.contains_px(v.to_px(x_min, y_min)) && v.contains_px(v.to_px(x_max, y_max)))]
     #[ensures(|v: &View| ((v.sx * pixel_aspect) - v.sy).abs() <= 1e-9 * v.sy.max(1.0))]
     pub fn fit(x_min: f64, x_max: f64, y_min: f64, y_max: f64, px_w: usize, px_h: usize, pixel_aspect: f64) -> View {
-        todo!()
+        let (ww, wh) = (x_max - x_min, y_max - y_min);
+        // Work in displayed units where a pixel is `pixel_aspect` wide and 1 tall.
+        let disp_w = px_w as f64 * pixel_aspect;
+        let disp_h = px_h as f64;
+        let s = (disp_w / ww).min(disp_h / wh);
+        let sx = s / pixel_aspect;
+        let sy = s;
+        let ox = (px_w as f64 - ww * sx) / 2.0;
+        let oy = (px_h as f64 - wh * sy) / 2.0;
+        View { x_min, y_max, sx, sy, ox, oy, px_w, px_h }
     }
 
     /// World point to raster pixel coordinates (continuous).
     #[requires(x.is_finite() && y.is_finite())]
     #[ensures(|p: &(f64, f64)| p.0.is_finite() && p.1.is_finite())]
     pub fn to_px(&self, x: f64, y: f64) -> (f64, f64) {
-        todo!()
+        (self.ox + (x - self.x_min) * self.sx, self.oy + (self.y_max - y) * self.sy)
     }
 
     /// Pixels per world unit on the horizontal axis.

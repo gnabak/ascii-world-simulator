@@ -3,7 +3,70 @@
 # Agents: if your change needs a different contract or test, stop and ask.
 
 ## contracts
+crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
+crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
+crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
+crates/ascii-render/src/cell.rs :: CellGrid::new :: ensures :: | g : & CellGrid | g . cols () == cols && g . rows () == rows
+crates/ascii-render/src/cell.rs :: CellGrid::new :: ensures :: | g : & CellGrid | g . invariant () && g . cells () . iter () . all (| c | * c == Cell :: BLANK)
+crates/ascii-render/src/cell.rs :: CellGrid::get :: requires :: col < self . cols && row < self . rows
+crates/ascii-render/src/cell.rs :: CellGrid::set :: requires :: col < self . cols && row < self . rows
+crates/ascii-render/src/cell.rs :: CellGrid::set :: requires :: is_allowed_glyph (cell . ch)
+crates/ascii-render/src/cell.rs :: CellGrid::set :: ensures :: | _ : & () | self . get (col , row) == cell && self . invariant ()
+crates/ascii-render/src/cell.rs :: CellGrid::put_str :: ensures :: | n : & usize | * n <= self . cols . saturating_sub (col) && self . invariant ()
+crates/ascii-render/src/cell.rs :: CellGrid::clear :: ensures :: | _ : & () | self . cells . iter () . all (| c | * c == Cell :: BLANK) && self . invariant ()
+crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | s . lines () . count () == self . rows
+crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | s . lines () . all (| l | l . chars () . count () == self . cols)
+crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | ! s . contains ('\u{1b}')
+crates/ascii-render/src/encode.rs :: pixels_per_cell :: ensures :: | p : & (usize , usize) | p . 0 >= 1 && p . 1 >= 1 && p . 0 <= 2 && p . 1 <= 4
+crates/ascii-render/src/encode.rs :: pixel_aspect :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0
+crates/ascii-render/src/encode.rs :: pixel_aspect :: ensures :: | a : & f64 | a . is_finite () && * a > 0.0
+crates/ascii-render/src/encode.rs :: ramp_index :: requires :: len >= 2
+crates/ascii-render/src/encode.rs :: ramp_index :: requires :: ! v . is_nan ()
+crates/ascii-render/src/encode.rs :: ramp_index :: ensures :: | i : & usize | * i < len
+crates/ascii-render/src/encode.rs :: ramp_index :: ensures :: | i : & usize | v > 0.0 || * i == 0
+crates/ascii-render/src/encode.rs :: ramp_index :: ensures :: | i : & usize | v < 1.0 || * i == len - 1
+crates/ascii-render/src/encode.rs :: braille_bit :: requires :: dx < 2 && dy < 4
+crates/ascii-render/src/encode.rs :: braille_bit :: ensures :: | b : & u8 | b . count_ones () == 1
+crates/ascii-render/src/encode.rs :: braille_char :: ensures :: | c : & char | * c as u32 == 0x2800 + bits as u32
+crates/ascii-render/src/encode.rs :: encode :: requires :: { let (pw , ph) = pixels_per_cell (mode) ; raster . width () == grid . cols () * pw && raster . height () == grid . rows () * ph }
+crates/ascii-render/src/encode.rs :: encode :: requires :: threshold . is_finite () && threshold > 0.0 && threshold <= 1.0
+crates/ascii-render/src/encode.rs :: encode :: ensures :: | _ : & () | grid . invariant ()
+crates/ascii-render/src/encode.rs :: encode :: ensures :: | _ : & () | grid . cells () . iter () . all (| c | glyph_belongs_to (mode , c . ch))
+crates/ascii-render/src/raster.rs :: Raster::invariant :: body :: { self . width > 0 && self . height > 0 && self . intensity . len () == self . width * self . height && self . color . len () == self . width * self . height && self . intensity . iter () . all (| v | v . is_finite () && (0.0 ..= 1.0) . contains (v)) }
+crates/ascii-render/src/raster.rs :: Raster::new :: requires :: width > 0 && height > 0
+crates/ascii-render/src/raster.rs :: Raster::new :: requires :: width <= 16384 && height <= 16384
+crates/ascii-render/src/raster.rs :: Raster::new :: ensures :: | r : & Raster | r . width () == width && r . height () == height
+crates/ascii-render/src/raster.rs :: Raster::new :: ensures :: | r : & Raster | r . invariant () && r . total () == 0.0
+crates/ascii-render/src/raster.rs :: Raster::get :: requires :: x < self . width && y < self . height
+crates/ascii-render/src/raster.rs :: Raster::color_at :: requires :: x < self . width && y < self . height
+crates/ascii-render/src/raster.rs :: Raster::total :: ensures :: | t : & f64 | t . is_finite () && * t >= 0.0
+crates/ascii-render/src/raster.rs :: Raster::plot :: requires :: x . is_finite () && y . is_finite ()
+crates/ascii-render/src/raster.rs :: Raster::plot :: requires :: value . is_finite () && value >= 0.0
+crates/ascii-render/src/raster.rs :: Raster::plot :: ensures :: | _ : & () | self . invariant ()
+crates/ascii-render/src/raster.rs :: Raster::plot :: ensures :: | _ : & () | self . total () >= old (self . total ()) - 1e-6
+crates/ascii-render/src/raster.rs :: Raster::line :: requires :: x0 . is_finite () && y0 . is_finite () && x1 . is_finite () && y1 . is_finite ()
+crates/ascii-render/src/raster.rs :: Raster::line :: requires :: value . is_finite () && value >= 0.0
+crates/ascii-render/src/raster.rs :: Raster::line :: ensures :: | _ : & () | self . invariant ()
+crates/ascii-render/src/raster.rs :: Raster::disc :: requires :: cx . is_finite () && cy . is_finite () && r . is_finite () && r >= 0.0
+crates/ascii-render/src/raster.rs :: Raster::disc :: requires :: value . is_finite () && value >= 0.0 && (0.0 ..= 1.0) . contains (& edge)
+crates/ascii-render/src/raster.rs :: Raster::disc :: ensures :: | _ : & () | self . invariant ()
+crates/ascii-render/src/raster.rs :: Raster::ellipse :: requires :: cx . is_finite () && cy . is_finite () && rx . is_finite () && ry . is_finite () && rx >= 0.0 && ry >= 0.0
+crates/ascii-render/src/raster.rs :: Raster::ellipse :: requires :: value . is_finite () && value >= 0.0 && (0.0 ..= 1.0) . contains (& edge)
+crates/ascii-render/src/raster.rs :: Raster::ellipse :: ensures :: | _ : & () | self . invariant ()
+crates/ascii-render/src/raster.rs :: Raster::decay :: requires :: factor . is_finite () && (0.0 ..= 1.0) . contains (& factor)
+crates/ascii-render/src/raster.rs :: Raster::decay :: ensures :: | _ : & () | self . invariant ()
+crates/ascii-render/src/raster.rs :: Raster::decay :: ensures :: | _ : & () | self . total () <= old (self . total ()) + 1e-6
+crates/ascii-render/src/raster.rs :: Raster::clear :: ensures :: | _ : & () | self . invariant () && self . total () == 0.0
+crates/ascii-render/src/view.rs :: View::fit :: requires :: x_min . is_finite () && x_max . is_finite () && y_min . is_finite () && y_max . is_finite ()
+crates/ascii-render/src/view.rs :: View::fit :: requires :: x_max > x_min && y_max > y_min
+crates/ascii-render/src/view.rs :: View::fit :: requires :: px_w > 0 && px_h > 0
+crates/ascii-render/src/view.rs :: View::fit :: requires :: pixel_aspect . is_finite () && pixel_aspect > 0.0
+crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | v . contains_px (v . to_px (x_min , y_min)) && v . contains_px (v . to_px (x_max , y_max))
+crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | ((v . sx * pixel_aspect) - v . sy) . abs () <= 1e-9 * v . sy . max (1.0)
+crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () && y . is_finite ()
+crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64) | p . 0 . is_finite () && p . 1 . is_finite ()
 
 ## protected files (sha256)
 9fc57a5de47036781218e3564f0e316479a6202333adbd590ebed79df46e6a09 crates/ascii-contracts/src/lib.rs
 4affa16ac73a50551f6036e3b1aaddac97a49866674a8951b3fc5cd2a1656411 crates/ascii-contracts/tests/contracts_spec.rs
+0daf67100c9b13bf0b0b7b49c6adcd245428afe0226fb42097d0105ffb5ac533 crates/ascii-render/tests/render_spec.rs

@@ -76,3 +76,13 @@ jobs:
             || { echo "::error::$file does not end the review loop with 'Final verdict: MERGE'"; exit 1; }
           echo "review report found: $file"
 
+  kani:
+    # Bounded model checking of the proofs in `#[cfg(kani)]` modules.
+    # Not a required check until it has run green once.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: model-checking/kani-github-action@v1
+        with:
+          args: -p ascii-render -Z function-contracts
