@@ -58,26 +58,80 @@ impl ParamSpec {
     /// A spec is well formed when its key is URL-safe, its range is
     /// non-empty and finite, and its default lies inside the range.
     pub fn is_well_formed(&self) -> bool {
-        todo!()
+        let key_ok =
+            !self.key.is_empty() && self.key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        let kind_ok = match self.kind {
+            ParamKind::Float { min, max, step, default } => {
+                [min, max, step, default].iter().all(|v| v.is_finite())
+                    && min <= max
+                    && step > 0.0
+                    && (min..=max).contains(&default)
+            }
+            ParamKind::Int { min, max, default } => min <= max && (min..=max).contains(&default),
+            ParamKind::Bool { .. } => true,
+            ParamKind::Choice { options, default } => {
+                !options.is_empty()
+                    && default < options.len()
+                    && options
+                        .iter()
+                        .all(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            }
+        };
+        key_ok && kind_ok
     }
 
     pub fn default_value(&self) -> ParamValue {
-        todo!()
+        match self.kind {
+            ParamKind::Float { default, .. } => ParamValue::Float(default),
+            ParamKind::Int { default, .. } => ParamValue::Int(default),
+            ParamKind::Bool { default } => ParamValue::Bool(default),
+            ParamKind::Choice { default, .. } => ParamValue::Choice(default),
+        }
     }
 
     /// Ok if `value` has this spec's type and lies inside its range.
     pub fn validate(&self, value: ParamValue) -> Result<(), ParamError> {
-        todo!()
+        let key = self.key.to_string();
+        let in_range = match (self.kind, value) {
+            (ParamKind::Float { min, max, .. }, ParamValue::Float(v)) => v.is_finite() && (min..=max).contains(&v),
+            (ParamKind::Int { min, max, .. }, ParamValue::Int(v)) => (min..=max).contains(&v),
+            (ParamKind::Bool { .. }, ParamValue::Bool(_)) => true,
+            (ParamKind::Choice { options, .. }, ParamValue::Choice(i)) => i < options.len(),
+            _ => return Err(ParamError::WrongType { key }),
+        };
+        if in_range { Ok(()) } else { Err(ParamError::OutOfRange { key }) }
     }
 
     /// Text form used in query strings. Floats use Rust's shortest
     /// round-trip formatting, so `parse(format(v)) == v` exactly.
     pub fn format(&self, value: ParamValue) -> String {
-        todo!()
+        match (self.kind, value) {
+            (_, ParamValue::Float(v)) => format!("{v}"),
+            (_, ParamValue::Int(v)) => format!("{v}"),
+            (_, ParamValue::Bool(v)) => (if v { "1" } else { "0" }).to_string(),
+            (ParamKind::Choice { options, .. }, ParamValue::Choice(i)) => {
+                options.get(i).map_or_else(|| i.to_string(), |s| s.to_string())
+            }
+            (_, ParamValue::Choice(i)) => i.to_string(),
+        }
     }
 
     pub fn parse(&self, text: &str) -> Result<ParamValue, ParamError> {
-        todo!()
+        let bad = || ParamError::Unparsable { key: self.key.to_string(), text: text.to_string() };
+        let value = match self.kind {
+            ParamKind::Float { .. } => ParamValue::Float(text.parse::<f64>().map_err(|_| bad())?),
+            ParamKind::Int { .. } => ParamValue::Int(text.parse::<i64>().map_err(|_| bad())?),
+            ParamKind::Bool { .. } => match text {
+                "1" | "true" => ParamValue::Bool(true),
+                "0" | "false" => ParamValue::Bool(false),
+                _ => return Err(bad()),
+            },
+            ParamKind::Choice { options, .. } => {
+                ParamValue::Choice(options.iter().position(|o| *o == text).ok_or_else(bad)?)
+            }
+        };
+        self.validate(value)?;
+        Ok(value)
     }
 }
 
@@ -92,7 +146,7 @@ impl ParamValues {
     #[requires(specs.iter().all(|s| s.is_well_formed()))]
     #[ensures(|v: &ParamValues| v.is_valid_for(specs))]
     pub fn defaults(specs: &'static [ParamSpec]) -> ParamValues {
-        todo!()
+        ParamValues { values: specs.iter().map(|s| (s.key, s.default_value())).collect() }
     }
 
     /// True when there is exactly one valid value per spec and nothing else.
@@ -144,13 +198,23 @@ impl ParamValues {
     #[ensures(|r: &Result<(), ParamError>| r.is_err() || self.get(key) == Some(value))]
     #[ensures(|r: &Result<(), ParamError>| r.is_ok() || *self == old(self.clone()))]
     pub fn set(&mut self, specs: &[ParamSpec], key: &str, value: ParamValue) -> Result<(), ParamError> {
-        todo!()
+        let spec = specs.iter().find(|s| s.key == key).ok_or_else(|| ParamError::UnknownKey(key.to_string()))?;
+        spec.validate(value)?;
+        self.values.insert(spec.key, value);
+        Ok(())
     }
 
     /// `k=v&k=v` in spec order, only for values that differ from the default.
     #[requires(self.is_valid_for(specs))]
     pub fn to_query(&self, specs: &[ParamSpec]) -> String {
-        todo!()
+        specs
+            .iter()
+            .filter_map(|s| {
+                let v = self.values.get(s.key).copied()?;
+                (v != s.default_value()).then(|| format!("{}={}", s.key, s.format(v)))
+            })
+            .collect::<Vec<_>>()
+            .join("&")
     }
 
     /// Defaults overridden by the `k=v` pairs in `query`. Keys that are not
@@ -159,6 +223,14 @@ impl ParamValues {
     #[requires(specs.iter().all(|s| s.is_well_formed()))]
     #[ensures(|r: &Result<ParamValues, ParamError>| r.as_ref().map_or(true, |v| v.is_valid_for(specs)))]
     pub fn from_query(specs: &'static [ParamSpec], query: &str) -> Result<ParamValues, ParamError> {
-        todo!()
+        let mut values = ParamValues::defaults(specs);
+        for pair in query.trim_start_matches('?').split('&').filter(|p| !p.is_empty()) {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            if let Some(spec) = specs.iter().find(|s| s.key == k) {
+                let value = spec.parse(v)?;
+                values.values.insert(spec.key, value);
+            }
+        }
+        Ok(values)
     }
 }

@@ -43,7 +43,9 @@ impl Runner {
     #[requires(params.is_valid_for(exp.meta().params))]
     #[ensures(|r: &Runner| r.invariant() && r.tick() == 0 && !r.paused() && r.speed() == 1.0)]
     pub fn new(exp: Box<dyn Experiment>, params: ParamValues, seed: u64) -> Runner {
-        todo!()
+        let mut r = Runner { exp, params, seed, tick: 0, paused: false, speed: 1.0, acc: 0.0 };
+        r.exp.reset(&r.params, r.seed);
+        r
     }
 
     pub fn tick(&self) -> u64 {
@@ -82,44 +84,74 @@ impl Runner {
     #[ensures(|n: &u32| self.tick == old(self.tick) + *n as u64)]
     #[ensures(|_: &u32| self.paused == old(self.paused) && self.invariant())]
     pub fn advance(&mut self, real_dt: f64) -> u32 {
-        todo!()
+        if self.paused {
+            return 0;
+        }
+        let dt = self.exp.meta().dt;
+        let acc = self.acc + real_dt * self.speed;
+        // A tiny tolerance so frame times that add up to a whole tick in exact
+        // arithmetic also pay for it in floating point.
+        let owed = (acc / dt + 1e-9).floor();
+        let n = if owed >= MAX_TICKS_PER_FRAME as f64 {
+            self.acc = 0.0; // drop the backlog
+            MAX_TICKS_PER_FRAME
+        } else {
+            let n = owed.max(0.0) as u32;
+            let rest = acc - n as f64 * dt;
+            // Guard the [0, dt) invariant against rounding.
+            self.acc = if rest.is_finite() && rest >= 0.0 && rest < dt { rest } else { 0.0 };
+            n
+        };
+        for _ in 0..n {
+            self.exp.step(dt);
+        }
+        self.tick += n as u64;
+        n
     }
 
     /// Run exactly one tick, paused or not.
     #[ensures(|_: &()| self.tick == old(self.tick) + 1)]
     #[ensures(|_: &()| self.paused == old(self.paused) && self.invariant())]
     pub fn step_once(&mut self) {
-        todo!()
+        self.exp.step(self.exp.meta().dt);
+        self.tick += 1;
     }
 
     #[ensures(|_: &()| self.paused != old(self.paused) && self.tick == old(self.tick))]
     pub fn toggle_pause(&mut self) {
-        todo!()
+        self.paused = !self.paused;
     }
 
     #[requires(speed.is_finite() && (SPEED_MIN..=SPEED_MAX).contains(&speed))]
     #[ensures(|_: &()| self.speed == speed && self.invariant())]
     pub fn set_speed(&mut self, speed: f64) {
-        todo!()
+        self.speed = speed;
     }
 
     /// Back to tick 0 with the current params and seed. Afterwards the state
     /// equals a freshly built runner's.
     #[ensures(|_: &()| self.tick == 0 && self.acc == 0.0 && self.paused == old(self.paused) && self.invariant())]
     pub fn reset(&mut self) {
-        todo!()
+        self.exp.reset(&self.params, self.seed);
+        self.tick = 0;
+        self.acc = 0.0;
     }
 
     /// Change the seed and reset.
     #[ensures(|_: &()| self.seed == seed && self.tick == 0)]
     pub fn reseed(&mut self, seed: u64) {
-        todo!()
+        self.seed = seed;
+        self.reset();
     }
 
     /// Change one parameter live. On error nothing changes.
     #[ensures(|r: &Result<(), ParamError>| self.invariant() && (r.is_err() || self.params.get(key) == Some(value)))]
     pub fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
-        todo!()
+        let mut next = self.params.clone();
+        next.set(self.exp.meta().params, key, value)?;
+        self.exp.set_param(key, value)?;
+        self.params = next;
+        Ok(())
     }
 
     pub fn metrics(&self) -> Vec<Metric> {
@@ -129,7 +161,14 @@ impl Runner {
     /// FNV-1a hash of the experiment's state bits; equal hashes on two
     /// platforms mean bit-identical simulations.
     pub fn state_hash(&self) -> u64 {
-        todo!()
+        let mut h: u64 = 0xcbf29ce484222325;
+        for v in self.exp.state() {
+            for b in v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+        h
     }
 
     /// Draw the current state into a fresh grid. `cell_aspect` is a cell's
@@ -138,6 +177,13 @@ impl Runner {
     #[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
     #[ensures(|g: &CellGrid| g.cols() == cols && g.rows() == rows && g.invariant())]
     pub fn render(&self, cols: usize, rows: usize, mode: Mode, cell_aspect: f64) -> CellGrid {
-        todo!()
+        let (pw, ph) = pixels_per_cell(mode);
+        let mut raster = Raster::new(cols * pw, rows * ph);
+        let w = self.exp.meta().world;
+        let view = View::fit(w.x_min, w.x_max, w.y_min, w.y_max, cols * pw, rows * ph, pixel_aspect(mode, cell_aspect));
+        self.exp.draw(&mut raster, &view);
+        let mut grid = CellGrid::new(cols, rows);
+        encode(&raster, mode, 0.5, &mut grid);
+        grid
     }
 }
