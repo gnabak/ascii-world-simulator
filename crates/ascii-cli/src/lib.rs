@@ -11,14 +11,24 @@
 //! 1 on a failed check, 2 on bad usage.
 
 use ascii_core::{ParamValues, Registration};
-use ascii_experiments::{REGISTRY, checks_for, find, runner};
+use ascii_experiments::{Check, REGISTRY, checks_for, find, runner};
 use ascii_render::Mode;
 use std::fmt::Write as _;
 
+/// Most ticks `--tick` / `--ticks` accept (about 11.5 h of simulated time at 240 Hz).
+pub const MAX_TICKS: u64 = 10_000_000;
+/// Most samples one `run` may print.
+pub const MAX_SAMPLES: u64 = 10_000;
+
+/// What a command produced: the text to print and the process exit code
+/// (0 ok, 1 a check failed, 2 bad usage; with 2 the text goes to stderr).
 pub struct Outcome {
     pub stdout: String,
     pub code: i32,
 }
+
+const SNAPSHOT_OPTS: &[&str] = &["--tick", "--seed", "--param", "--size", "--mode"];
+const RUN_OPTS: &[&str] = &["--ticks", "--every", "--format", "--seed", "--param", "--size", "--mode"];
 
 fn usage(msg: &str) -> Outcome {
     Outcome {
@@ -41,7 +51,7 @@ struct Opts {
     jsonl: bool,
 }
 
-fn parse_opts(args: &[String]) -> Result<Opts, String> {
+fn parse_opts(args: &[String], allowed: &[&str]) -> Result<Opts, String> {
     let mut o = Opts {
         tick: 0,
         ticks: 0,
@@ -55,6 +65,9 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a.starts_with("--") && !allowed.contains(&a.as_str()) {
+            return Err(format!("{a} does not apply here (allowed: {})", allowed.join(" ")));
+        }
         let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
         match a.as_str() {
             "--tick" => o.tick = val()?.parse().map_err(|_| "--tick must be a whole number")?,
@@ -64,6 +77,9 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "--param" => {
                 let v = val()?;
                 let (k, x) = v.split_once('=').ok_or("--param takes key=value")?;
+                if v.contains('&') {
+                    return Err("--param takes one key=value; repeat --param for more".into());
+                }
                 o.params.push((k.to_string(), x.to_string()));
             }
             "--size" => {
@@ -85,6 +101,9 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             }
             other => return Err(format!("unknown option {other}")),
         }
+    }
+    if o.tick > MAX_TICKS || o.ticks > MAX_TICKS {
+        return Err(format!("--tick and --ticks must be at most {MAX_TICKS}"));
     }
     Ok(o)
 }
@@ -121,6 +140,7 @@ fn json_num(v: f64) -> String {
     if v.is_finite() { format!("{v}") } else { "null".into() }
 }
 
+/// `list`: every registered experiment as one JSON array.
 pub fn list() -> Outcome {
     let mut s = String::from("[");
     for (i, r) in REGISTRY.iter().enumerate() {
@@ -141,9 +161,10 @@ pub fn list() -> Outcome {
     Outcome { stdout: s, code: 0 }
 }
 
+/// `snapshot`: one plain-text frame after `--tick` fixed steps.
 pub fn snapshot(id: &str, args: &[String]) -> Outcome {
     let Some(reg) = find(id) else { return usage(&format!("unknown experiment `{id}`")) };
-    let o = match parse_opts(args) {
+    let o = match parse_opts(args, SNAPSHOT_OPTS) {
         Ok(o) => o,
         Err(e) => return usage(&e),
     };
@@ -157,9 +178,10 @@ pub fn snapshot(id: &str, args: &[String]) -> Outcome {
     Outcome { stdout: r.render(o.cols, o.rows, o.mode, 0.5).to_plain() + "\n", code: 0 }
 }
 
+/// `run`: metrics and frames every `--every` ticks and at the last tick, collected and printed at the end.
 pub fn run(id: &str, args: &[String]) -> Outcome {
     let Some(reg) = find(id) else { return usage(&format!("unknown experiment `{id}`")) };
-    let o = match parse_opts(args) {
+    let o = match parse_opts(args, RUN_OPTS) {
         Ok(o) => o,
         Err(e) => return usage(&e),
     };
@@ -171,6 +193,9 @@ pub fn run(id: &str, args: &[String]) -> Outcome {
         Err(e) => return usage(&e),
     };
     let every = if o.every == 0 { o.ticks } else { o.every };
+    if o.ticks.div_ceil(every) > MAX_SAMPLES {
+        return usage(&format!("run would print more than {MAX_SAMPLES} samples; raise --every"));
+    }
     let mut out = String::new();
     for t in 1..=o.ticks {
         r.step_once();
@@ -194,6 +219,7 @@ pub fn run(id: &str, args: &[String]) -> Outcome {
     Outcome { stdout: out, code: 0 }
 }
 
+/// `check`: the acceptance checks of one experiment, or of all of them.
 pub fn check(id: Option<&str>) -> Outcome {
     let regs: Vec<&Registration> = match id {
         Some(id) => match find(id) {
@@ -202,17 +228,23 @@ pub fn check(id: Option<&str>) -> Outcome {
         },
         None => REGISTRY.iter().collect(),
     };
+    let groups: Vec<(&str, &[Check])> = regs.iter().map(|r| (r.meta.id, checks_for(r.meta.id))).collect();
+    run_checks(&groups)
+}
+
+/// Runs every check of every `(experiment id, checks)` group; exit code 1 if any failed.
+pub fn run_checks(groups: &[(&str, &[Check])]) -> Outcome {
     let mut out = String::new();
     let mut failed = 0;
-    for r in regs {
-        for c in checks_for(r.meta.id) {
+    for (id, checks) in groups {
+        for c in *checks {
             match (c.run)() {
                 Ok(()) => {
-                    let _ = writeln!(out, "ok   {}: {}", r.meta.id, c.name);
+                    let _ = writeln!(out, "ok   {id}: {}", c.name);
                 }
                 Err(e) => {
                     failed += 1;
-                    let _ = writeln!(out, "FAIL {}: {} — {e}", r.meta.id, c.name);
+                    let _ = writeln!(out, "FAIL {id}: {} — {e}", c.name);
                 }
             }
         }

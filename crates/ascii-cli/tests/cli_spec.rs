@@ -1,6 +1,7 @@
 //! Behavioural spec for ascii-cli. Protected by `contracts.lock`.
 
-use ascii_cli::dispatch;
+use ascii_cli::{dispatch, run_checks};
+use ascii_experiments::{Check, CheckResult, checks_for};
 
 fn run(args: &[&str]) -> (String, i32) {
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -14,6 +15,27 @@ fn list_is_json_with_every_experiment() {
     assert_eq!(code, 0);
     assert!(out.starts_with('[') && out.trim_end().ends_with(']'));
     assert!(out.contains("\"id\":\"ball\""));
+    assert!(out.contains("\"params\":[\"g\",\"e\",\"n\",\"r\"]"), "{out}");
+}
+
+#[test]
+fn snapshot_matches_the_golden_frames() {
+    // Same seed, tick, size and cell aspect as ascii-experiments/tests/golden.rs.
+    for mode in ["ramp", "braille", "half"] {
+        let (out, code) = run(&["snapshot", "ball", "--tick", "600", "--mode", mode]);
+        assert_eq!(code, 0);
+        let path = format!("{}/../ascii-experiments/tests/golden/ball-{mode}.txt", env!("CARGO_MANIFEST_DIR"));
+        let golden = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        assert_eq!(out, golden, "{mode}");
+    }
+}
+
+#[test]
+fn a_param_value_changes_the_frame() {
+    let base = run(&["snapshot", "ball", "--tick", "300"]).0;
+    let (no_gravity, code) = run(&["snapshot", "ball", "--tick", "300", "--param", "g=0"]);
+    assert_eq!(code, 0);
+    assert_ne!(base, no_gravity);
 }
 
 #[test]
@@ -45,10 +67,50 @@ fn run_jsonl_emits_one_object_per_sample() {
 }
 
 #[test]
+fn run_samples_every_k_ticks_and_the_last_tick() {
+    let (out, code) = run(&["run", "ball", "--ticks", "250", "--every", "60", "--format", "jsonl", "--size", "20x6"]);
+    assert_eq!(code, 0);
+    let ticks: Vec<u64> = out
+        .lines()
+        .map(|l| l.strip_prefix("{\"tick\":").unwrap().split(',').next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(ticks, [60, 120, 180, 240, 250]);
+
+    let (text, code) = run(&["run", "ball", "--ticks", "250", "--every", "60", "--size", "20x6"]);
+    assert_eq!(code, 0);
+    let headers: Vec<&str> = text.lines().filter(|l| l.starts_with("== tick ")).collect();
+    assert_eq!(headers.len(), 5);
+    assert!(text.starts_with("== tick 60 | ") && headers[4].starts_with("== tick 250 | "), "{text}");
+    assert_eq!(text.lines().count(), 5 * (1 + 6));
+}
+
+#[test]
 fn check_passes_for_ball() {
     let (out, code) = run(&["check", "ball"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.ends_with("all checks passed\n"));
+    let n = checks_for("ball").len();
+    assert!(n > 0);
+    assert_eq!(out.lines().filter(|l| l.starts_with("ok   ball: ")).count(), n, "{out}");
+}
+
+fn passes() -> CheckResult {
+    Ok(())
+}
+
+fn fails() -> CheckResult {
+    Err("boom".into())
+}
+
+#[test]
+fn a_failing_check_exits_1_and_says_which() {
+    let checks = [Check { name: "good", run: passes }, Check { name: "bad", run: fails }];
+    let o = run_checks(&[("fake", &checks)]);
+    assert_eq!(o.code, 1);
+    assert!(o.stdout.contains("ok   fake: good\n"), "{}", o.stdout);
+    assert!(o.stdout.contains("FAIL fake: bad — boom\n"), "{}", o.stdout);
+    assert!(o.stdout.ends_with("1 check(s) failed\n"), "{}", o.stdout);
+    assert_eq!(run_checks(&[("fake", &checks[..1])]).code, 0);
 }
 
 #[test]
@@ -60,7 +122,12 @@ fn bad_input_is_a_usage_error_not_a_panic() {
         vec!["snapshot", "ball", "--size", "0x10"],
         vec!["snapshot", "ball", "--param", "g=999"],
         vec!["snapshot", "ball", "--param", "zz=1"],
+        vec!["snapshot", "ball", "--param", "g=0&zz=1"],
+        vec!["snapshot", "ball", "--ticks", "300"],
+        vec!["snapshot", "ball", "--tick", "10000001"],
         vec!["run", "ball"],
+        vec!["run", "ball", "--ticks", "100", "--tick", "50"],
+        vec!["run", "ball", "--ticks", "10000000", "--every", "1"],
         vec!["frobnicate"],
     ] {
         let (_, code) = run(&args);
