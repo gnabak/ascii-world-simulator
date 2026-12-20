@@ -1,7 +1,8 @@
 //! Behavioural spec for ascii-cli. Protected by `contracts.lock`.
 
 use ascii_cli::{dispatch, run_checks};
-use ascii_experiments::{Check, CheckResult, checks_for};
+use ascii_core::ParamValues;
+use ascii_experiments::{Check, CheckResult, checks_for, find, runner};
 
 fn run(args: &[&str]) -> (String, i32) {
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -84,6 +85,57 @@ fn run_samples_every_k_ticks_and_the_last_tick() {
     assert_eq!(text.lines().count(), 5 * (1 + 6));
 }
 
+/// The ball's metrics after `ticks` steps at the defaults and seed 42, computed without the CLI.
+fn ball_metrics(ticks: u64) -> Vec<(&'static str, f64, &'static str)> {
+    let reg = find("ball").unwrap();
+    let mut r = runner(reg, ParamValues::defaults(reg.meta.params), 42);
+    for _ in 0..ticks {
+        r.step_once();
+    }
+    r.metrics().iter().map(|m| (m.name, m.value, m.unit)).collect()
+}
+
+#[test]
+fn run_prints_the_real_metric_values() {
+    let (out, code) = run(&["run", "ball", "--ticks", "240", "--every", "120", "--format", "jsonl", "--size", "8x4"]);
+    assert_eq!(code, 0);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2);
+    for (line, tick) in lines.iter().zip([120, 240]) {
+        for (name, value, _) in ball_metrics(tick) {
+            let field = format!("\"{name}\":");
+            let rest = &line[line.find(&field).unwrap_or_else(|| panic!("{name} missing: {line}")) + field.len()..];
+            let printed: f64 = rest.split([',', '}']).next().unwrap().parse().unwrap();
+            assert_eq!(printed, value, "{name} at tick {tick}");
+        }
+    }
+    let energies: Vec<f64> = [120, 240].iter().map(|&t| ball_metrics(t)[0].1).collect();
+    assert!(energies[0] > 0.0 && energies[0] != energies[1]);
+
+    let (text, code) = run(&["run", "ball", "--ticks", "240", "--size", "8x4"]);
+    assert_eq!(code, 0);
+    let header = text.lines().next().unwrap();
+    for (name, value, unit) in ball_metrics(240) {
+        let want = format!("{name} {value:.4} {unit}");
+        assert!(header.contains(want.trim_end()), "{want:?} not in {header:?}");
+    }
+}
+
+#[test]
+fn run_without_every_samples_only_the_last_tick() {
+    let (out, code) = run(&["run", "ball", "--ticks", "100", "--format", "jsonl", "--size", "8x4"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.lines().count(), 1);
+    assert!(out.starts_with("{\"tick\":100,"), "{out}");
+}
+
+#[test]
+fn run_mode_changes_the_frames() {
+    let ramp = run(&["run", "ball", "--ticks", "120", "--mode", "ramp"]).0;
+    let braille = run(&["run", "ball", "--ticks", "120", "--mode", "braille"]).0;
+    assert_ne!(ramp, braille);
+}
+
 #[test]
 fn check_passes_for_ball() {
     let (out, code) = run(&["check", "ball"]);
@@ -120,6 +172,7 @@ fn bad_input_is_a_usage_error_not_a_panic() {
         vec!["snapshot", "nope"],
         vec!["snapshot", "ball", "--mode", "fancy"],
         vec!["snapshot", "ball", "--size", "0x10"],
+        vec!["snapshot", "ball", "--size", "1025x10"],
         vec!["snapshot", "ball", "--param", "g=999"],
         vec!["snapshot", "ball", "--param", "zz=1"],
         vec!["snapshot", "ball", "--param", "g=0&zz=1"],
@@ -127,7 +180,11 @@ fn bad_input_is_a_usage_error_not_a_panic() {
         vec!["snapshot", "ball", "--tick", "10000001"],
         vec!["run", "ball"],
         vec!["run", "ball", "--ticks", "100", "--tick", "50"],
-        vec!["run", "ball", "--ticks", "10000000", "--every", "1"],
+        vec!["run", "ball", "--ticks", "10000001", "--every", "10000"],
+        vec!["run", "ball", "--ticks", "10001", "--every", "1"],
+        vec!["check", "nope"],
+        vec!["check", "ball", "extra"],
+        vec!["list", "extra"],
         vec!["frobnicate"],
     ] {
         let (_, code) = run(&args);
