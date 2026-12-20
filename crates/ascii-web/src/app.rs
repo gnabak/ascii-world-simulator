@@ -1,0 +1,261 @@
+//! Platform-independent state of the web page, tested natively. The
+//! `wasm_bindgen` wrapper in `lib.rs` only forwards calls.
+
+use ascii_contracts::{ensures, requires};
+use ascii_core::{ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
+use ascii_experiments::{REGISTRY, find, runner};
+use ascii_render::{CellGrid, Invariant, Mode};
+use std::fmt::Write as _;
+
+/// Colour sentinel for "no colour" in the flat arrays handed to JavaScript.
+pub const NO_COLOR: u32 = 0xFFFF_FFFF;
+
+pub struct App {
+    exp_id: &'static str,
+    runner: Runner,
+    mode: Mode,
+    cols: usize,
+    rows: usize,
+    cell_aspect: f64,
+    grid: CellGrid,
+}
+
+fn query_get<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query.trim_start_matches('?').split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl App {
+    /// Build from a URL query such as `?exp=ball&seed=7&mode=braille&g=3`.
+    /// Unknown experiments fall back to the first registered one; bad
+    /// parameter values are reported as `Err`.
+    pub fn from_query(query: &str) -> Result<App, String> {
+        let reg = query_get(query, "exp").and_then(find).unwrap_or(&REGISTRY[0]);
+        let seed = match query_get(query, "seed") {
+            Some(s) => s.parse::<u64>().map_err(|_| format!("bad seed `{s}`"))?,
+            None => 42,
+        };
+        let mode = query_get(query, "mode").and_then(Mode::from_name).unwrap_or(Mode::Braille);
+        let params = ParamValues::from_query(reg.meta.params, query).map_err(|e| e.to_string())?;
+        Ok(App {
+            exp_id: reg.meta.id,
+            runner: runner(reg, params, seed),
+            mode,
+            cols: 80,
+            rows: 24,
+            cell_aspect: 0.5,
+            grid: CellGrid::new(80, 24),
+        })
+    }
+
+    /// The query string that reproduces the current run.
+    pub fn to_query(&self) -> String {
+        let mut q = format!("exp={}&seed={}&mode={}", self.exp_id, self.runner.seed(), self.mode.name());
+        let p = self.runner.params().to_query(self.runner.experiment().meta().params);
+        if !p.is_empty() {
+            q.push('&');
+            q.push_str(&p);
+        }
+        q
+    }
+
+    #[requires(cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024)]
+    #[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
+    #[ensures(|_: &()| self.grid.cols() == cols && self.grid.rows() == rows)]
+    pub fn resize(&mut self, cols: usize, rows: usize, cell_aspect: f64) {
+        self.cols = cols;
+        self.rows = rows;
+        self.cell_aspect = cell_aspect;
+        self.grid = CellGrid::new(cols, rows);
+    }
+
+    /// Advance by wall-clock seconds (negative or non-finite input counts as 0,
+    /// since browsers can report odd frame times) and redraw.
+    #[ensures(|_: &u32| self.grid.invariant())]
+    pub fn frame(&mut self, real_dt: f64) -> u32 {
+        let dt = if real_dt.is_finite() && real_dt > 0.0 { real_dt.min(1.0) } else { 0.0 };
+        let n = self.runner.advance(dt);
+        self.redraw();
+        n
+    }
+
+    pub fn redraw(&mut self) {
+        self.grid = self.runner.render(self.cols, self.rows, self.mode, self.cell_aspect);
+    }
+
+    pub fn grid(&self) -> &CellGrid {
+        &self.grid
+    }
+
+    pub fn chars(&self) -> Vec<u32> {
+        self.grid.cells().iter().map(|c| c.ch as u32).collect()
+    }
+
+    pub fn fg(&self) -> Vec<u32> {
+        self.grid
+            .cells()
+            .iter()
+            .map(|c| c.fg.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32))
+            .collect()
+    }
+
+    pub fn bg(&self) -> Vec<u32> {
+        self.grid
+            .cells()
+            .iter()
+            .map(|c| c.bg.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32))
+            .collect()
+    }
+
+    pub fn toggle_pause(&mut self) -> bool {
+        self.runner.toggle_pause();
+        self.runner.paused()
+    }
+
+    pub fn step_once(&mut self) {
+        self.runner.step_once();
+        self.redraw();
+    }
+
+    pub fn reset(&mut self) {
+        self.runner.reset();
+        self.redraw();
+    }
+
+    pub fn reseed(&mut self, seed: u64) {
+        self.runner.reseed(seed);
+        self.redraw();
+    }
+
+    /// Clamped into the allowed range, since this comes from user input.
+    pub fn set_speed(&mut self, speed: f64) -> f64 {
+        let s = if speed.is_finite() { speed.clamp(SPEED_MIN, SPEED_MAX) } else { 1.0 };
+        self.runner.set_speed(s);
+        s
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.runner.speed()
+    }
+
+    pub fn paused(&self) -> bool {
+        self.runner.paused()
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.runner.tick()
+    }
+
+    pub fn set_mode(&mut self, name: &str) -> Result<(), String> {
+        self.mode = Mode::from_name(name).ok_or(format!("unknown mode `{name}`"))?;
+        self.redraw();
+        Ok(())
+    }
+
+    pub fn mode(&self) -> &'static str {
+        self.mode.name()
+    }
+
+    /// Set a parameter from its text form (as typed in a control).
+    pub fn set_param(&mut self, key: &str, text: &str) -> Result<(), String> {
+        let spec = self
+            .runner
+            .experiment()
+            .meta()
+            .params
+            .iter()
+            .find(|s| s.key == key)
+            .ok_or(format!("unknown parameter `{key}`"))?;
+        let value = spec.parse(text).map_err(|e| e.to_string())?;
+        self.runner.set_param(key, value).map_err(|e| e.to_string())?;
+        self.redraw();
+        Ok(())
+    }
+
+    /// Experiments for the menu, as JSON.
+    pub fn experiments_json() -> String {
+        let items: Vec<String> = REGISTRY
+            .iter()
+            .map(|r| {
+                format!(
+                    "{{\"id\":{},\"title\":{},\"blurb\":{}}}",
+                    json_str(r.meta.id),
+                    json_str(r.meta.title),
+                    json_str(r.meta.blurb)
+                )
+            })
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    /// Parameter specs and current values, as JSON, to build the controls.
+    pub fn params_json(&self) -> String {
+        let meta = self.runner.experiment().meta();
+        let vals = self.runner.params();
+        let items: Vec<String> = meta
+            .params
+            .iter()
+            .map(|s| {
+                let value = vals.get(s.key).map_or("null".to_string(), |v| match v {
+                    ParamValue::Float(x) => format!("{x}"),
+                    ParamValue::Int(x) => format!("{x}"),
+                    ParamValue::Bool(x) => format!("{x}"),
+                    ParamValue::Choice(i) => format!("{i}"),
+                });
+                let kind = match s.kind {
+                    ParamKind::Float { min, max, step, .. } => {
+                        format!("\"kind\":\"float\",\"min\":{min},\"max\":{max},\"step\":{step}")
+                    }
+                    ParamKind::Int { min, max, .. } => {
+                        format!("\"kind\":\"int\",\"min\":{min},\"max\":{max},\"step\":1")
+                    }
+                    ParamKind::Bool { .. } => "\"kind\":\"bool\"".to_string(),
+                    ParamKind::Choice { options, .. } => {
+                        let o: Vec<String> = options.iter().map(|x| json_str(x)).collect();
+                        format!("\"kind\":\"choice\",\"options\":[{}]", o.join(","))
+                    }
+                };
+                format!(
+                    "{{\"key\":{},\"label\":{},\"unit\":{},{kind},\"value\":{value}}}",
+                    json_str(s.key),
+                    json_str(s.label),
+                    json_str(s.unit)
+                )
+            })
+            .collect();
+        format!(
+            "{{\"id\":{},\"title\":{},\"blurb\":{},\"params\":[{}]}}",
+            json_str(meta.id),
+            json_str(meta.title),
+            json_str(meta.blurb),
+            items.join(",")
+        )
+    }
+
+    /// One line for the HUD: tick and the experiment's metrics.
+    pub fn hud(&self) -> String {
+        let mut s = format!("tick {}", self.runner.tick());
+        for m in self.runner.metrics() {
+            let _ = write!(s, "   {} {:.3}{}{}", m.name, m.value, if m.unit.is_empty() { "" } else { " " }, m.unit);
+        }
+        if self.runner.paused() {
+            s.push_str("   [paused]");
+        }
+        s
+    }
+}
