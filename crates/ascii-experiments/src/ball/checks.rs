@@ -1,15 +1,19 @@
 //! Acceptance checks for the bouncing-ball experiment. Protected by
 //! `contracts.lock`.
 
-use super::{Ball, META, PARAMS};
+use super::{Ball, HEIGHT, META, PARAMS, WIDTH};
 use crate::check::{Check, CheckResult, ensure};
 use ascii_core::{Experiment, ParamValue, ParamValues};
-use ascii_render::Mode;
+use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_per_cell};
 
 pub static CHECKS: &[Check] = &[
     Check { name: "balls never leave the box", run: stays_inside },
     Check { name: "with restitution 0 every ball comes to rest on the floor", run: comes_to_rest },
     Check { name: "with no gravity and restitution 1 kinetic energy is conserved", run: elastic_conserves_energy },
+    Check {
+        name: "with no gravity and restitution 0 every wall absorbs the velocity into it",
+        run: inelastic_walls_absorb,
+    },
     Check {
         name: "with restitution 0.85 energy falls by more than half in 60 s and never rises above 101%",
         run: damped_loses_energy,
@@ -28,10 +32,23 @@ fn ball(params: &[(&str, ParamValue)], seed: u64) -> Ball {
     b
 }
 
+/// Steps `ticks` times, checking the box bounds here (not only through
+/// `invariant()`, which lives in mod.rs and is not locked).
 fn run(b: &mut Ball, ticks: usize) -> CheckResult {
-    for t in 0..ticks {
+    for t in 1..=ticks {
         b.step(META.dt);
-        ensure(b.invariant(), || format!("invariant broken at tick {}", t + 1))?;
+        in_box(b, t)?;
+    }
+    Ok(())
+}
+
+fn in_box(b: &Ball, tick: usize) -> CheckResult {
+    ensure(b.invariant(), || format!("invariant broken at tick {tick}"))?;
+    let r = b.r;
+    for (i, p) in b.bodies().iter().enumerate() {
+        ensure((r..=WIDTH - r).contains(&p.x) && (r..=HEIGHT - r).contains(&p.y), || {
+            format!("ball {i} left the box at tick {tick}: ({}, {})", p.x, p.y)
+        })?;
     }
     Ok(())
 }
@@ -65,6 +82,31 @@ fn comes_to_rest() -> CheckResult {
     Ok(())
 }
 
+fn inelastic_walls_absorb() -> CheckResult {
+    // With e = 0, every wall (low or high, x or y) absorbs the velocity into
+    // it at once: a ball touching a wall has no velocity normal to it.
+    let mut b = ball(&[("g", ParamValue::Float(0.0)), ("e", ParamValue::Float(0.0))], 11);
+    for t in 1..=20_000 {
+        b.step(META.dt);
+        in_box(&b, t)?;
+        let r = b.r;
+        for (i, p) in b.bodies().iter().enumerate() {
+            let on_x_wall = p.x == r || p.x == WIDTH - r;
+            let on_y_wall = p.y == r || p.y == HEIGHT - r;
+            ensure((!on_x_wall || p.vx == 0.0) && (!on_y_wall || p.vy == 0.0), || {
+                format!("ball {i} bounced off a wall at tick {t}: vx={} vy={}", p.vx, p.vy)
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// Energy computed here rather than through mod.rs, so the check stays
+/// independent of the code under test.
+fn total_energy(b: &Ball) -> f64 {
+    b.bodies().iter().map(|p| 0.5 * (p.vx * p.vx + p.vy * p.vy) + b.g * (p.y - b.r)).sum()
+}
+
 fn kinetic(b: &Ball) -> f64 {
     b.bodies().iter().map(|p| 0.5 * (p.vx * p.vx + p.vy * p.vy)).sum()
 }
@@ -79,13 +121,13 @@ fn elastic_conserves_energy() -> CheckResult {
 
 fn damped_loses_energy() -> CheckResult {
     let mut b = ball(&[], 5);
-    let e0 = b.energy();
+    let e0 = total_energy(&b);
     for t in 0..14_400 {
         b.step(META.dt);
-        let e = b.energy();
+        let e = total_energy(&b);
         ensure(e <= e0 * 1.01, || format!("energy rose to {:.3}% of start at tick {}", 100.0 * e / e0, t + 1))?;
     }
-    let e1 = b.energy();
+    let e1 = total_energy(&b);
     ensure(e1 < 0.5 * e0, || format!("energy only fell to {:.1}% of start", 100.0 * e1 / e0))
 }
 
@@ -102,12 +144,22 @@ fn deterministic() -> CheckResult {
 }
 
 fn renders() -> CheckResult {
-    let reg = crate::find("ball").ok_or("ball is not registered")?;
-    let r = crate::runner(reg, ParamValues::defaults(PARAMS), 42);
+    let b = ball(&[], 42);
+    let (cols, rows) = (80, 24);
     for m in Mode::ALL {
-        let g = r.render(80, 24, m, 0.5);
-        let lit = g.cells().iter().filter(|c| c.ch != ' ').count();
-        ensure(lit >= 5, || format!("{} mode drew only {lit} cells", m.name()))?;
+        let (pw, ph) = pixels_per_cell(m);
+        let mut raster = Raster::new(cols * pw, rows * ph);
+        let view = View::fit(0.0, WIDTH, 0.0, HEIGHT, cols * pw, rows * ph, pixel_aspect(m, 0.5));
+        b.draw(&mut raster, &view);
+        let mut grid = CellGrid::new(cols, rows);
+        encode(&raster, m, 0.5, &mut grid);
+        for (i, p) in b.bodies().iter().enumerate() {
+            let (x, y) = view.to_px(p.x, p.y);
+            let (c, r) = ((x / pw as f64) as usize, (y / ph as f64) as usize);
+            ensure(grid.get(c.min(cols - 1), r.min(rows - 1)).ch != ' ', || {
+                format!("{} mode: nothing drawn at ball {i}'s centre (cell {c},{r})", m.name())
+            })?;
+        }
     }
     Ok(())
 }

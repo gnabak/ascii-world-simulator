@@ -14,7 +14,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/gnabak/ascii-world-simulator"
-rust-version = "1.85"
+rust-version = "1.88" # let-chains in ascii-contracts
 
 [workspace.dependencies]
 ascii-contracts = { path = "crates/ascii-contracts" }

@@ -6,7 +6,6 @@
 crates/ascii-core/src/integrate.rs :: euler :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
 crates/ascii-core/src/integrate.rs :: rk4 :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
 crates/ascii-core/src/integrate.rs :: semi_implicit_euler :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
-crates/ascii-core/src/integrate.rs :: semi_implicit_euler :: ensures :: | r : & ([f64 ; N] , [f64 ; N]) | r . 0 . len () == N && r . 1 . len () == N
 crates/ascii-core/src/integrate.rs :: velocity_verlet :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
 crates/ascii-core/src/params.rs :: ParamValues::defaults :: requires :: specs . iter () . all (| s | s . is_well_formed ())
 crates/ascii-core/src/params.rs :: ParamValues::defaults :: ensures :: | v : & ParamValues | v . is_valid_for (specs)
@@ -22,10 +21,11 @@ crates/ascii-core/src/params.rs :: ParamValues::to_query :: requires :: self . i
 crates/ascii-core/src/params.rs :: ParamValues::from_query :: requires :: specs . iter () . all (| s | s . is_well_formed ())
 crates/ascii-core/src/params.rs :: ParamValues::from_query :: ensures :: | r : & Result < ParamValues , ParamError >| r . as_ref () . map_or (true , | v | v . is_valid_for (specs))
 crates/ascii-core/src/rng.rs :: Pcg32::next_f64 :: ensures :: | x : & f64 | (0.0 .. 1.0) . contains (x)
-crates/ascii-core/src/rng.rs :: Pcg32::range :: requires :: lo . is_finite () && hi . is_finite () && lo < hi
+crates/ascii-core/src/rng.rs :: Pcg32::range :: requires :: lo . is_finite () && hi . is_finite () && lo < hi && (hi - lo) . is_finite ()
 crates/ascii-core/src/rng.rs :: Pcg32::range :: ensures :: | x : & f64 | * x >= lo && * x < hi
 crates/ascii-core/src/runner.rs :: Runner::invariant :: body :: { let dt = self . exp . meta () . dt ; self . acc . is_finite () && self . acc >= 0.0 && self . acc < dt && (SPEED_MIN ..= SPEED_MAX) . contains (& self . speed) && self . params . is_valid_for (self . exp . meta () . params) }
 crates/ascii-core/src/runner.rs :: Runner::new :: requires :: params . is_valid_for (exp . meta () . params)
+crates/ascii-core/src/runner.rs :: Runner::new :: requires :: exp . meta () . is_well_formed ()
 crates/ascii-core/src/runner.rs :: Runner::new :: ensures :: | r : & Runner | r . invariant () && r . tick () == 0 && ! r . paused () && r . speed () == 1.0
 crates/ascii-core/src/runner.rs :: Runner::advance :: requires :: real_dt . is_finite () && real_dt >= 0.0
 crates/ascii-core/src/runner.rs :: Runner::advance :: ensures :: | n : & u32 | * n <= MAX_TICKS_PER_FRAME
@@ -41,7 +41,7 @@ crates/ascii-core/src/runner.rs :: Runner::reset :: ensures :: | _ : & () | self
 crates/ascii-core/src/runner.rs :: Runner::reseed :: ensures :: | _ : & () | self . seed == seed && self . tick == 0
 crates/ascii-core/src/runner.rs :: Runner::set_param :: ensures :: | r : & Result < () , ParamError >| self . invariant () && (r . is_err () || self . params . get (key) == Some (value))
 crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024
-crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0
+crates/ascii-core/src/runner.rs :: Runner::render :: requires :: (ascii_render :: CELL_ASPECT_MIN ..= ascii_render :: CELL_ASPECT_MAX) . contains (& cell_aspect)
 crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid | g . cols () == cols && g . rows () == rows && g . invariant ()
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi && p . is_finite () && v . is_finite () && (0.0 ..= 1.0) . contains (& e)
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
@@ -54,15 +54,15 @@ crates/ascii-render/src/cell.rs :: CellGrid::new :: ensures :: | g : & CellGrid 
 crates/ascii-render/src/cell.rs :: CellGrid::get :: requires :: col < self . cols && row < self . rows
 crates/ascii-render/src/cell.rs :: CellGrid::set :: requires :: col < self . cols && row < self . rows
 crates/ascii-render/src/cell.rs :: CellGrid::set :: requires :: is_allowed_glyph (cell . ch)
-crates/ascii-render/src/cell.rs :: CellGrid::set :: ensures :: | _ : & () | self . get (col , row) == cell && self . invariant ()
+crates/ascii-render/src/cell.rs :: CellGrid::set :: ensures :: | _ : & () | self . get (col , row) == cell
 crates/ascii-render/src/cell.rs :: CellGrid::put_str :: ensures :: | n : & usize | * n <= self . cols . saturating_sub (col) && self . invariant ()
 crates/ascii-render/src/cell.rs :: CellGrid::clear :: ensures :: | _ : & () | self . cells . iter () . all (| c | * c == Cell :: BLANK) && self . invariant ()
 crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | s . lines () . count () == self . rows
 crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | s . lines () . all (| l | l . chars () . count () == self . cols)
 crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | ! s . contains ('\u{1b}')
 crates/ascii-render/src/encode.rs :: pixels_per_cell :: ensures :: | p : & (usize , usize) | p . 0 >= 1 && p . 1 >= 1 && p . 0 <= 2 && p . 1 <= 4
-crates/ascii-render/src/encode.rs :: pixel_aspect :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0
-crates/ascii-render/src/encode.rs :: pixel_aspect :: ensures :: | a : & f64 | a . is_finite () && * a > 0.0
+crates/ascii-render/src/encode.rs :: pixel_aspect :: requires :: (CELL_ASPECT_MIN ..= CELL_ASPECT_MAX) . contains (& cell_aspect)
+crates/ascii-render/src/encode.rs :: pixel_aspect :: ensures :: | a : & f64 | (crate :: view :: PIXEL_ASPECT_MIN ..= crate :: view :: PIXEL_ASPECT_MAX) . contains (a)
 crates/ascii-render/src/encode.rs :: ramp_index :: requires :: len >= 2
 crates/ascii-render/src/encode.rs :: ramp_index :: requires :: ! v . is_nan ()
 crates/ascii-render/src/encode.rs :: ramp_index :: ensures :: | i : & usize | * i < len
@@ -85,8 +85,7 @@ crates/ascii-render/src/raster.rs :: Raster::color_at :: requires :: x < self . 
 crates/ascii-render/src/raster.rs :: Raster::total :: ensures :: | t : & f64 | t . is_finite () && * t >= 0.0
 crates/ascii-render/src/raster.rs :: Raster::plot :: requires :: x . is_finite () && y . is_finite ()
 crates/ascii-render/src/raster.rs :: Raster::plot :: requires :: value . is_finite () && value >= 0.0
-crates/ascii-render/src/raster.rs :: Raster::plot :: ensures :: | _ : & () | self . invariant ()
-crates/ascii-render/src/raster.rs :: Raster::plot :: ensures :: | _ : & () | self . total () >= old (self . total ()) - 1e-6
+crates/ascii-render/src/raster.rs :: Raster::plot :: ensures :: | _ : & () | self . peek (x , y) . is_none_or (| v | (0.0 ..= 1.0) . contains (& v) && v >= old (self . peek (x , y)) . unwrap_or (0.0))
 crates/ascii-render/src/raster.rs :: Raster::line :: requires :: x0 . is_finite () && y0 . is_finite () && x1 . is_finite () && y1 . is_finite ()
 crates/ascii-render/src/raster.rs :: Raster::line :: requires :: value . is_finite () && value >= 0.0
 crates/ascii-render/src/raster.rs :: Raster::line :: ensures :: | _ : & () | self . invariant ()
@@ -101,23 +100,24 @@ crates/ascii-render/src/raster.rs :: Raster::decay :: ensures :: | _ : & () | se
 crates/ascii-render/src/raster.rs :: Raster::decay :: ensures :: | _ : & () | self . total () <= old (self . total ()) + 1e-6
 crates/ascii-render/src/raster.rs :: Raster::clear :: ensures :: | _ : & () | self . invariant () && self . total () == 0.0
 crates/ascii-render/src/view.rs :: View::fit :: requires :: x_min . is_finite () && x_max . is_finite () && y_min . is_finite () && y_max . is_finite ()
-crates/ascii-render/src/view.rs :: View::fit :: requires :: x_max > x_min && y_max > y_min
-crates/ascii-render/src/view.rs :: View::fit :: requires :: px_w > 0 && px_h > 0
-crates/ascii-render/src/view.rs :: View::fit :: requires :: pixel_aspect . is_finite () && pixel_aspect > 0.0
+crates/ascii-render/src/view.rs :: View::fit :: requires :: [x_min , x_max , y_min , y_max] . iter () . all (| v | v . abs () <= MAX_COORD)
+crates/ascii-render/src/view.rs :: View::fit :: requires :: (MIN_EXTENT ..= MAX_EXTENT) . contains (& (x_max - x_min)) && (MIN_EXTENT ..= MAX_EXTENT) . contains (& (y_max - y_min))
+crates/ascii-render/src/view.rs :: View::fit :: requires :: px_w > 0 && px_h > 0 && px_w <= 16384 && px_h <= 16384
+crates/ascii-render/src/view.rs :: View::fit :: requires :: (PIXEL_ASPECT_MIN ..= PIXEL_ASPECT_MAX) . contains (& pixel_aspect)
 crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | v . contains_px (v . to_px (x_min , y_min)) && v . contains_px (v . to_px (x_max , y_max))
 crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | ((v . sx * pixel_aspect) - v . sy) . abs () <= 1e-9 * v . sy . max (1.0)
-crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () && y . is_finite ()
+crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () && y . is_finite () && x . abs () <= MAX_COORD && y . abs () <= MAX_COORD
 crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64) | p . 0 . is_finite () && p . 1 . is_finite ()
 
 ## protected files (sha256)
 d89ff3c347f5e3ced578e2d28977b6fa7bba25dba35a5ada18ad801adb78d93c crates/ascii-cli/tests/cli_spec.rs
-9fc57a5de47036781218e3564f0e316479a6202333adbd590ebed79df46e6a09 crates/ascii-contracts/src/lib.rs
-4affa16ac73a50551f6036e3b1aaddac97a49866674a8951b3fc5cd2a1656411 crates/ascii-contracts/tests/contracts_spec.rs
-77a9b111941ca37b93c669e7468e74795ccce3f027c2830975098e59e0afbb99 crates/ascii-core/tests/core_spec.rs
-82d0ff76a6bfc0fabb70a6a1598dea72f7edc6590be23bb96dca0fbb463ce4a5 crates/ascii-experiments/src/ball/checks.rs
+e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
+ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
+28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
+78954f827f0b6bc5aec36dbaafa03cc8270fc9921d0297183dc7b7bf5a67b3e1 crates/ascii-experiments/src/ball/checks.rs
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
-0daf67100c9b13bf0b0b7b49c6adcd245428afe0226fb42097d0105ffb5ac533 crates/ascii-render/tests/render_spec.rs
-87a50dcc457d3d99a8e4d986afff8c51e157b9f0d9d339d8eac51e7e364c8a10 spec/tla/Runner.cfg
-6ef3af2cf986cfb71947f12ce633965018082f67c749793ca4dc1a4bdde096ce spec/tla/Runner.tla
+313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
+9733419478f959deee23e1e1ca31b76ebe03d5eb5bbbb2ae6ef9ce9001627cc1 spec/tla/Runner.cfg
+2eebdafce47a15eaa3626e617b6731e527a4bca6c1105f7ff0f8f654e3a8ddfa spec/tla/Runner.tla

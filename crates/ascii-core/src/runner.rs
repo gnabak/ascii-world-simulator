@@ -1,7 +1,7 @@
 //! The fixed-timestep loop shared by every frontend.
 //!
 //! The state machine here is modelled in `spec/tla/Runner.tla` and checked
-//! with TLC. `tests/runner_spec.rs` replays random action sequences against
+//! with TLC. `runner_conforms_to_the_tla_model` in `tests/core_spec.rs` replays random action sequences against
 //! this implementation and asserts the same invariants, so the model and the
 //! code cannot drift apart silently.
 
@@ -41,6 +41,7 @@ impl Invariant for Runner {
 impl Runner {
     /// Build and reset the experiment.
     #[requires(params.is_valid_for(exp.meta().params))]
+    #[requires(exp.meta().is_well_formed())]
     #[ensures(|r: &Runner| r.invariant() && r.tick() == 0 && !r.paused() && r.speed() == 1.0)]
     pub fn new(exp: Box<dyn Experiment>, params: ParamValues, seed: u64) -> Runner {
         let mut r = Runner { exp, params, seed, tick: 0, paused: false, speed: 1.0, acc: 0.0 };
@@ -174,7 +175,7 @@ impl Runner {
     /// Draw the current state into a fresh grid. `cell_aspect` is a cell's
     /// displayed width / height (about 0.5 for most monospace fonts).
     #[requires(cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024)]
-    #[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
+    #[requires((ascii_render::CELL_ASPECT_MIN..=ascii_render::CELL_ASPECT_MAX).contains(&cell_aspect))]
     #[ensures(|g: &CellGrid| g.cols() == cols && g.rows() == rows && g.invariant())]
     pub fn render(&self, cols: usize, rows: usize, mode: Mode, cell_aspect: f64) -> CellGrid {
         let (pw, ph) = pixels_per_cell(mode);

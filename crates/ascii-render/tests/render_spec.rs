@@ -246,6 +246,54 @@ proptest! {
     }
 }
 
+#[test]
+fn view_contracts_hold_at_their_bounds() {
+    for (lo, w) in [(-MAX_COORD, 1.0), (MAX_COORD - MAX_EXTENT, MAX_EXTENT), (0.0, MIN_EXTENT), (0.0, MAX_EXTENT)] {
+        for aspect in [1e-3, 1.0, 1e3] {
+            for (pw, ph) in [(1, 1), (16384, 1), (1, 16384)] {
+                let v = View::fit(lo, lo + w, lo, lo + w, pw, ph, aspect);
+                for p in [(MAX_COORD, MAX_COORD), (-MAX_COORD, -MAX_COORD), (lo, lo)] {
+                    let (x, y) = v.to_px(p.0, p.1);
+                    assert!(x.is_finite() && y.is_finite());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pixel_aspect_always_feeds_view_fit() {
+    for m in Mode::ALL {
+        for ca in [CELL_ASPECT_MIN, 0.5, CELL_ASPECT_MAX] {
+            let v = View::fit(0.0, 1.0, 0.0, 1.0, 80, 24, pixel_aspect(m, ca));
+            assert!(v.to_px(0.5, 0.5).0.is_finite());
+        }
+    }
+}
+
+#[test]
+fn peek_matches_plot() {
+    let mut r = Raster::new(4, 3);
+    r.plot(2.7, 1.2, 0.5, None);
+    assert_eq!(r.peek(2.7, 1.2), Some(r.get(2, 1)));
+    assert_eq!(r.peek(2.0, 1.99), Some(0.5));
+    for (x, y) in [(-0.1, 1.0), (4.0, 0.0), (0.0, 3.0), (f64::NAN, 0.0)] {
+        assert_eq!(r.peek(x, y), None);
+    }
+}
+
+#[test]
+#[should_panic(expected = "contract violation: precondition")]
+fn view_rejects_an_extent_that_overflows() {
+    let _ = View::fit(-1e308, 1e308, 0.0, 1.0, 100, 100, 1.0);
+}
+
+#[test]
+#[should_panic(expected = "contract violation: precondition")]
+fn to_px_rejects_coordinates_beyond_the_bound() {
+    let _ = View::fit(0.0, 1.0, 0.0, 1.0, 100, 100, 1.0).to_px(1e307, 0.0);
+}
+
 // ---------- encoders ----------
 
 fn filled(w: usize, h: usize) -> Raster {

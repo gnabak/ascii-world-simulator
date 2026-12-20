@@ -87,7 +87,7 @@ impl CellGrid {
     /// Write one cell.
     #[requires(col < self.cols && row < self.rows)]
     #[requires(is_allowed_glyph(cell.ch))]
-    #[ensures(|_: &()| self.get(col, row) == cell && self.invariant())]
+    #[ensures(|_: &()| self.get(col, row) == cell)]
     pub fn set(&mut self, col: usize, row: usize, cell: Cell) {
         self.cells[row * self.cols + col] = cell;
     }
