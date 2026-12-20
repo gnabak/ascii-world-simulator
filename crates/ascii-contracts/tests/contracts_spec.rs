@@ -40,6 +40,44 @@ impl Counter {
     }
 }
 
+#[requires(x < 10)]
+fn small(x: u32) -> u32 {
+    x * 2
+}
+
+/// Violates its postcondition only on the early-`return` path.
+#[ensures(|r: &u32| *r > 0)]
+fn early_return_violates(x: u32) -> u32 {
+    if x == 0 {
+        return 0;
+    }
+    x
+}
+
+/// Violates its postcondition only on the `?` path.
+#[ensures(|r: &Result<u32, String>| r.is_ok())]
+fn question_mark_violates(s: &str) -> Result<u32, String> {
+    let v: u32 = s.parse().map_err(|_| "bad".to_string())?;
+    Ok(v)
+}
+
+#[test]
+fn requires_alone_works() {
+    assert_eq!(small(3), 6);
+}
+
+#[test]
+#[should_panic(expected = "contract violation: postcondition")]
+fn early_return_is_checked() {
+    early_return_violates(0);
+}
+
+#[test]
+#[should_panic(expected = "contract violation: postcondition")]
+fn question_mark_is_checked() {
+    let _ = question_mark_violates("x");
+}
+
 #[test]
 fn satisfied_contracts_are_silent() {
     assert_eq!(next(1), 2);
