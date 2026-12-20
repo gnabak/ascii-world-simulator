@@ -5,5 +5,5 @@
 ## contracts
 
 ## protected files (sha256)
-9fc57a5de47036781218e3564f0e316479a6202333adbd590ebed79df46e6a09 crates/ascii-contracts/src/lib.rs
-4affa16ac73a50551f6036e3b1aaddac97a49866674a8951b3fc5cd2a1656411 crates/ascii-contracts/tests/contracts_spec.rs
+e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
+ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
