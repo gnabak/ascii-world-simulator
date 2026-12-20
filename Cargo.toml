@@ -6,6 +6,7 @@ members = [
     "crates/ascii-core",
     "crates/ascii-experiments",
     "crates/ascii-cli",
+    "crates/ascii-web",
     "xtask",
 ]
 

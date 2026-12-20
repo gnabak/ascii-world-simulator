@@ -1,0 +1,21 @@
+[package]
+name = "ascii-web"
+description = "Browser frontend: the core compiled to WebAssembly, drawn on a canvas."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ascii-contracts.workspace = true
+ascii-core.workspace = true
+ascii-experiments.workspace = true
+ascii-render.workspace = true
+wasm-bindgen = "=0.2.100"
+
+[lints]
+workspace = true
