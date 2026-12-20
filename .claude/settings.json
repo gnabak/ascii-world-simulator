@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo build:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo run -p ascii-cli:*)",
+      "Bash(cargo xtask verify)",
+      "Bash(cargo xtask lock --check)",
+      "Bash(cargo xtask bless)",
+      "Bash(git status)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)"
+    ],
+    "deny": [
+      "Bash(gh pr edit:* --add-label spec-change-approved*)",
+      "Bash(gh label:*)",
+      "Edit(contracts.lock)",
+      "Write(contracts.lock)"
+    ]
+  }
+}

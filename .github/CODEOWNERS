@@ -1,0 +1,11 @@
+# The specs agents work against. Changes here need the owner's review.
+/contracts.lock                         @gnabak
+/spec/                                  @gnabak
+/crates/ascii-contracts/                @gnabak
+/crates/*/tests/                        @gnabak
+/crates/ascii-experiments/src/check.rs  @gnabak
+/crates/ascii-experiments/src/*/checks.rs @gnabak
+/.github/                               @gnabak
+/AGENTS.md                              @gnabak
+/CLAUDE.md                              @gnabak
+/.claude/                               @gnabak
