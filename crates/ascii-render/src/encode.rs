@@ -32,6 +32,11 @@ impl Mode {
     }
 }
 
+/// Range of cell aspect ratios (displayed width / height) frontends may pass.
+/// Every mode maps it inside `View::fit`'s accepted pixel aspects.
+pub const CELL_ASPECT_MIN: f64 = 1e-2;
+pub const CELL_ASPECT_MAX: f64 = 1e2;
+
 /// Raster pixels per cell as (columns, rows).
 #[ensures(|p: &(usize, usize)| p.0 >= 1 && p.1 >= 1 && p.0 <= 2 && p.1 <= 4)]
 pub fn pixels_per_cell(mode: Mode) -> (usize, usize) {
@@ -44,8 +49,8 @@ pub fn pixels_per_cell(mode: Mode) -> (usize, usize) {
 
 /// Displayed width / height of one raster pixel, given a cell's
 /// width / height.
-#[requires(cell_aspect.is_finite() && cell_aspect > 0.0 && cell_aspect <= 1e3)]
-#[ensures(|a: &f64| a.is_finite() && *a > 0.0)]
+#[requires((CELL_ASPECT_MIN..=CELL_ASPECT_MAX).contains(&cell_aspect))]
+#[ensures(|a: &f64| (crate::view::PIXEL_ASPECT_MIN..=crate::view::PIXEL_ASPECT_MAX).contains(a))]
 pub fn pixel_aspect(mode: Mode, cell_aspect: f64) -> f64 {
     let (pw, ph) = pixels_per_cell(mode);
     cell_aspect * ph as f64 / pw as f64

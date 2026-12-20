@@ -5,9 +5,14 @@ use ascii_contracts::{ensures, requires};
 /// Largest world coordinate `View` accepts. With the extent and raster
 /// bounds below, every pixel position stays finite.
 pub const MAX_COORD: f64 = 1e12;
-/// Allowed width and height of the world rectangle.
+/// Smallest allowed width or height of the world rectangle.
 pub const MIN_EXTENT: f64 = 1e-9;
+/// Largest allowed width or height of the world rectangle.
 pub const MAX_EXTENT: f64 = 1e9;
+/// Range of pixel aspect ratios `View::fit` accepts; `pixel_aspect` always
+/// returns a value inside it.
+pub const PIXEL_ASPECT_MIN: f64 = 1e-3;
+pub const PIXEL_ASPECT_MAX: f64 = 1e3;
 
 /// A world rectangle fitted into a pixel area with equal scale on both axes as
 /// the viewer sees them, centred, never cropped.
@@ -32,7 +37,7 @@ impl View {
     #[requires([x_min, x_max, y_min, y_max].iter().all(|v| v.abs() <= MAX_COORD))]
     #[requires((MIN_EXTENT..=MAX_EXTENT).contains(&(x_max - x_min)) && (MIN_EXTENT..=MAX_EXTENT).contains(&(y_max - y_min)))]
     #[requires(px_w > 0 && px_h > 0 && px_w <= 16384 && px_h <= 16384)]
-    #[requires(pixel_aspect.is_finite() && (1e-3..=1e3).contains(&pixel_aspect))]
+    #[requires((PIXEL_ASPECT_MIN..=PIXEL_ASPECT_MAX).contains(&pixel_aspect))]
     #[ensures(|v: &View| v.contains_px(v.to_px(x_min, y_min)) && v.contains_px(v.to_px(x_max, y_max)))]
     #[ensures(|v: &View| ((v.sx * pixel_aspect) - v.sy).abs() <= 1e-9 * v.sy.max(1.0))]
     pub fn fit(x_min: f64, x_max: f64, y_min: f64, y_max: f64, px_w: usize, px_h: usize, pixel_aspect: f64) -> View {

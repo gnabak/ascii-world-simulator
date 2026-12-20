@@ -259,7 +259,27 @@ fn view_contracts_hold_at_their_bounds() {
             }
         }
     }
-    assert!(pixel_aspect(Mode::Braille, 1e3).is_finite());
+}
+
+#[test]
+fn pixel_aspect_always_feeds_view_fit() {
+    for m in Mode::ALL {
+        for ca in [CELL_ASPECT_MIN, 0.5, CELL_ASPECT_MAX] {
+            let v = View::fit(0.0, 1.0, 0.0, 1.0, 80, 24, pixel_aspect(m, ca));
+            assert!(v.to_px(0.5, 0.5).0.is_finite());
+        }
+    }
+}
+
+#[test]
+fn peek_matches_plot() {
+    let mut r = Raster::new(4, 3);
+    r.plot(2.7, 1.2, 0.5, None);
+    assert_eq!(r.peek(2.7, 1.2), Some(r.get(2, 1)));
+    assert_eq!(r.peek(2.0, 1.99), Some(0.5));
+    for (x, y) in [(-0.1, 1.0), (4.0, 0.0), (0.0, 3.0), (f64::NAN, 0.0)] {
+        assert_eq!(r.peek(x, y), None);
+    }
 }
 
 #[test]

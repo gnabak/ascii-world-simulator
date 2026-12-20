@@ -73,7 +73,6 @@ impl Raster {
         self.add(px, py, value, color);
     }
 
-    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1).
     /// Intensity of the pixel containing (x, y), or `None` outside the raster.
     pub fn peek(&self, x: f64, y: f64) -> Option<f32> {
         if !(x >= 0.0 && y >= 0.0) {
@@ -83,6 +82,7 @@ impl Raster {
         (px < self.width && py < self.height).then(|| self.intensity[py * self.width + px])
     }
 
+    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1).
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]

@@ -18,8 +18,8 @@ crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & Stri
 crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | s . lines () . all (| l | l . chars () . count () == self . cols)
 crates/ascii-render/src/cell.rs :: CellGrid::to_plain :: ensures :: | s : & String | ! s . contains ('\u{1b}')
 crates/ascii-render/src/encode.rs :: pixels_per_cell :: ensures :: | p : & (usize , usize) | p . 0 >= 1 && p . 1 >= 1 && p . 0 <= 2 && p . 1 <= 4
-crates/ascii-render/src/encode.rs :: pixel_aspect :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0 && cell_aspect <= 1e3
-crates/ascii-render/src/encode.rs :: pixel_aspect :: ensures :: | a : & f64 | a . is_finite () && * a > 0.0
+crates/ascii-render/src/encode.rs :: pixel_aspect :: requires :: (CELL_ASPECT_MIN ..= CELL_ASPECT_MAX) . contains (& cell_aspect)
+crates/ascii-render/src/encode.rs :: pixel_aspect :: ensures :: | a : & f64 | (crate :: view :: PIXEL_ASPECT_MIN ..= crate :: view :: PIXEL_ASPECT_MAX) . contains (a)
 crates/ascii-render/src/encode.rs :: ramp_index :: requires :: len >= 2
 crates/ascii-render/src/encode.rs :: ramp_index :: requires :: ! v . is_nan ()
 crates/ascii-render/src/encode.rs :: ramp_index :: ensures :: | i : & usize | * i < len
@@ -60,7 +60,7 @@ crates/ascii-render/src/view.rs :: View::fit :: requires :: x_min . is_finite ()
 crates/ascii-render/src/view.rs :: View::fit :: requires :: [x_min , x_max , y_min , y_max] . iter () . all (| v | v . abs () <= MAX_COORD)
 crates/ascii-render/src/view.rs :: View::fit :: requires :: (MIN_EXTENT ..= MAX_EXTENT) . contains (& (x_max - x_min)) && (MIN_EXTENT ..= MAX_EXTENT) . contains (& (y_max - y_min))
 crates/ascii-render/src/view.rs :: View::fit :: requires :: px_w > 0 && px_h > 0 && px_w <= 16384 && px_h <= 16384
-crates/ascii-render/src/view.rs :: View::fit :: requires :: pixel_aspect . is_finite () && (1e-3 ..= 1e3) . contains (& pixel_aspect)
+crates/ascii-render/src/view.rs :: View::fit :: requires :: (PIXEL_ASPECT_MIN ..= PIXEL_ASPECT_MAX) . contains (& pixel_aspect)
 crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | v . contains_px (v . to_px (x_min , y_min)) && v . contains_px (v . to_px (x_max , y_max))
 crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | ((v . sx * pixel_aspect) - v . sy) . abs () <= 1e-9 * v . sy . max (1.0)
 crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () && y . is_finite () && x . abs () <= MAX_COORD && y . abs () <= MAX_COORD
@@ -69,4 +69,4 @@ crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64)
 ## protected files (sha256)
 e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
 ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
-8032959d4eca5fc57b4b44b21b1618b8833024fbc4c962be06aec0c487b9c49a crates/ascii-render/tests/render_spec.rs
+313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
