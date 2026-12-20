@@ -391,6 +391,8 @@ proptest! {
                     } else {
                         // FrameMakesProgress
                         prop_assert!(real_dt * speed0 < dt || n >= 1);
+                        // No invented ticks, capped or not.
+                        prop_assert!(n as f64 * dt <= acc0 + real_dt * speed0 + 4e-9 * dt);
                         // Conservation: below the cap, simulated time is neither lost nor invented.
                         if n < MAX_TICKS_PER_FRAME {
                             let err = (n as f64 * dt + r.accumulator() - (acc0 + real_dt * speed0)).abs();

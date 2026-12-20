@@ -109,7 +109,7 @@ crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64)
 ## protected files (sha256)
 e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
 ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
-fff4a053be96660a677f99d9196be3e552c56e729c2c4e28983071d11560807c crates/ascii-core/tests/core_spec.rs
+28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
 313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
 9733419478f959deee23e1e1ca31b76ebe03d5eb5bbbb2ae6ef9ce9001627cc1 spec/tla/Runner.cfg
-e6359cf43ff180996cb4b9b65d4db418c23032e94b5b5ea8d53006a067eff199 spec/tla/Runner.tla
+2eebdafce47a15eaa3626e617b6731e527a4bca6c1105f7ff0f8f654e3a8ddfa spec/tla/Runner.tla
