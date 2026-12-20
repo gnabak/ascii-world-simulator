@@ -3,6 +3,46 @@
 # Agents: if your change needs a different contract or test, stop and ask.
 
 ## contracts
+crates/ascii-core/src/integrate.rs :: euler :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
+crates/ascii-core/src/integrate.rs :: rk4 :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
+crates/ascii-core/src/integrate.rs :: semi_implicit_euler :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
+crates/ascii-core/src/integrate.rs :: velocity_verlet :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
+crates/ascii-core/src/params.rs :: ParamValues::defaults :: requires :: specs . iter () . all (| s | s . is_well_formed ())
+crates/ascii-core/src/params.rs :: ParamValues::defaults :: ensures :: | v : & ParamValues | v . is_valid_for (specs)
+crates/ascii-core/src/params.rs :: ParamValues::float :: requires :: matches ! (self . get (key) , Some (ParamValue :: Float (_)))
+crates/ascii-core/src/params.rs :: ParamValues::int :: requires :: matches ! (self . get (key) , Some (ParamValue :: Int (_)))
+crates/ascii-core/src/params.rs :: ParamValues::bool :: requires :: matches ! (self . get (key) , Some (ParamValue :: Bool (_)))
+crates/ascii-core/src/params.rs :: ParamValues::choice :: requires :: matches ! (self . get (key) , Some (ParamValue :: Choice (_)))
+crates/ascii-core/src/params.rs :: ParamValues::set :: requires :: self . is_valid_for (specs)
+crates/ascii-core/src/params.rs :: ParamValues::set :: ensures :: | _ : & Result < () , ParamError >| self . is_valid_for (specs)
+crates/ascii-core/src/params.rs :: ParamValues::set :: ensures :: | r : & Result < () , ParamError >| r . is_err () || self . get (key) == Some (value)
+crates/ascii-core/src/params.rs :: ParamValues::set :: ensures :: | r : & Result < () , ParamError >| r . is_ok () || * self == old (self . clone ())
+crates/ascii-core/src/params.rs :: ParamValues::to_query :: requires :: self . is_valid_for (specs)
+crates/ascii-core/src/params.rs :: ParamValues::from_query :: requires :: specs . iter () . all (| s | s . is_well_formed ())
+crates/ascii-core/src/params.rs :: ParamValues::from_query :: ensures :: | r : & Result < ParamValues , ParamError >| r . as_ref () . map_or (true , | v | v . is_valid_for (specs))
+crates/ascii-core/src/rng.rs :: Pcg32::next_f64 :: ensures :: | x : & f64 | (0.0 .. 1.0) . contains (x)
+crates/ascii-core/src/rng.rs :: Pcg32::range :: requires :: lo . is_finite () && hi . is_finite () && lo < hi && (hi - lo) . is_finite ()
+crates/ascii-core/src/rng.rs :: Pcg32::range :: ensures :: | x : & f64 | * x >= lo && * x < hi
+crates/ascii-core/src/runner.rs :: Runner::invariant :: body :: { let dt = self . exp . meta () . dt ; self . acc . is_finite () && self . acc >= 0.0 && self . acc < dt && (SPEED_MIN ..= SPEED_MAX) . contains (& self . speed) && self . params . is_valid_for (self . exp . meta () . params) }
+crates/ascii-core/src/runner.rs :: Runner::new :: requires :: params . is_valid_for (exp . meta () . params)
+crates/ascii-core/src/runner.rs :: Runner::new :: requires :: exp . meta () . is_well_formed ()
+crates/ascii-core/src/runner.rs :: Runner::new :: ensures :: | r : & Runner | r . invariant () && r . tick () == 0 && ! r . paused () && r . speed () == 1.0
+crates/ascii-core/src/runner.rs :: Runner::advance :: requires :: real_dt . is_finite () && real_dt >= 0.0
+crates/ascii-core/src/runner.rs :: Runner::advance :: ensures :: | n : & u32 | * n <= MAX_TICKS_PER_FRAME
+crates/ascii-core/src/runner.rs :: Runner::advance :: ensures :: | n : & u32 | ! self . paused || * n == 0
+crates/ascii-core/src/runner.rs :: Runner::advance :: ensures :: | n : & u32 | self . tick == old (self . tick) + * n as u64
+crates/ascii-core/src/runner.rs :: Runner::advance :: ensures :: | _ : & u32 | self . paused == old (self . paused) && self . invariant ()
+crates/ascii-core/src/runner.rs :: Runner::step_once :: ensures :: | _ : & () | self . tick == old (self . tick) + 1
+crates/ascii-core/src/runner.rs :: Runner::step_once :: ensures :: | _ : & () | self . paused == old (self . paused) && self . invariant ()
+crates/ascii-core/src/runner.rs :: Runner::toggle_pause :: ensures :: | _ : & () | self . paused != old (self . paused) && self . tick == old (self . tick)
+crates/ascii-core/src/runner.rs :: Runner::set_speed :: requires :: speed . is_finite () && (SPEED_MIN ..= SPEED_MAX) . contains (& speed)
+crates/ascii-core/src/runner.rs :: Runner::set_speed :: ensures :: | _ : & () | self . speed == speed && self . invariant ()
+crates/ascii-core/src/runner.rs :: Runner::reset :: ensures :: | _ : & () | self . tick == 0 && self . acc == 0.0 && self . paused == old (self . paused) && self . invariant ()
+crates/ascii-core/src/runner.rs :: Runner::reseed :: ensures :: | _ : & () | self . seed == seed && self . tick == 0
+crates/ascii-core/src/runner.rs :: Runner::set_param :: ensures :: | r : & Result < () , ParamError >| self . invariant () && (r . is_err () || self . params . get (key) == Some (value))
+crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024
+crates/ascii-core/src/runner.rs :: Runner::render :: requires :: (ascii_render :: CELL_ASPECT_MIN ..= ascii_render :: CELL_ASPECT_MAX) . contains (& cell_aspect)
+crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid | g . cols () == cols && g . rows () == rows && g . invariant ()
 crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
@@ -69,4 +109,7 @@ crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64)
 ## protected files (sha256)
 e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
 ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
+28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
 313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
+9733419478f959deee23e1e1ca31b76ebe03d5eb5bbbb2ae6ef9ce9001627cc1 spec/tla/Runner.cfg
+2eebdafce47a15eaa3626e617b6731e527a4bca6c1105f7ff0f8f654e3a8ddfa spec/tla/Runner.tla

@@ -130,6 +130,38 @@ fn is_protected(rel: &str) -> bool {
         || rel.starts_with("spec/")
 }
 
+fn crlf_to_lf(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len());
+    for (i, &c) in b.iter().enumerate() {
+        if !(c == b'\r' && b.get(i + 1) == Some(&b'\n')) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Files under spec/ that git tracks or would track (respects .gitignore).
+fn spec_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let out = Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "spec"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let mut files: Vec<PathBuf> = out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| root.join(String::from_utf8_lossy(p).as_ref()))
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 fn generate() -> Result<String, String> {
     generate_at(&root())
 }
@@ -138,19 +170,21 @@ fn generate_at(root: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     files_under(&root.join("crates"), &["target", "golden"], &mut files);
     files.retain(|p| p.extension().is_some_and(|e| e == "rs"));
-    // All of spec/ is protected; `states` is TLC's scratch output.
-    files_under(&root.join("spec"), &["states"], &mut files);
+    // All of spec/ is protected, minus what .gitignore excludes (TLC's
+    // `states/` and `*.old` output).
+    files.extend(spec_files(root)?);
 
     let mut contracts = Vec::new();
     let mut hashes = Vec::new();
     for f in &files {
         let r = rel(f, root);
-        let text = std::fs::read_to_string(f).map_err(|e| format!("{r}: {e}"))?;
+        let bytes = std::fs::read(f).map_err(|e| format!("{r}: {e}"))?;
         if f.extension().is_some_and(|e| e == "rs") && r.contains("/src/") {
+            let text = String::from_utf8(bytes.clone()).map_err(|e| format!("{r}: {e}"))?;
             contracts.extend(contracts_in(&r, &text)?);
         }
         if is_protected(&r) {
-            let digest = Sha256::digest(text.replace("\r\n", "\n").as_bytes());
+            let digest = Sha256::digest(crlf_to_lf(&bytes));
             hashes.push(format!("{} {r}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>()));
         }
     }
@@ -379,9 +413,29 @@ mod tests {
     #[test]
     fn guard_fails_closed_on_an_unknown_base() {
         let d = scratch("git");
-        let git = |args: &[&str]| Command::new("git").args(args).current_dir(&d).output().unwrap();
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(&d)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .output()
+                .unwrap()
+        };
         git(&["init", "-q"]);
-        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ]);
         assert!(base_lock(&d, "deadbeef").is_err());
         assert_eq!(base_lock(&d, "HEAD"), Ok(None));
         let _ = std::fs::remove_dir_all(&d);
@@ -390,10 +444,20 @@ mod tests {
     #[test]
     fn generate_hashes_nested_spec_files_and_skips_tlc_output() {
         let d = scratch("spec");
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&d)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .unwrap();
+        std::fs::write(d.join(".gitignore"), "/spec/tla/states\n/spec/tla/*.old\n").unwrap();
         for (p, t) in [
             ("spec/notes/a.md", "a"),
             ("spec/tla/R.tla", "r"),
             ("spec/tla/states/x", "s"),
+            ("spec/tla/R.old", "o"),
+            ("spec/notes/states/kept.md", "k"),
             ("crates/x/src/lib.rs", SRC),
         ] {
             let f = d.join(p);
@@ -403,7 +467,9 @@ mod tests {
         let lock = generate_at(&d).unwrap();
         assert!(lock.contains(" spec/notes/a.md"));
         assert!(lock.contains(" spec/tla/R.tla"));
-        assert!(!lock.contains("states"));
+        assert!(!lock.contains("tla/states"), "TLC output is gitignored");
+        assert!(!lock.contains("R.old"));
+        assert!(lock.contains(" spec/notes/states/kept.md"), "only the gitignored path is skipped");
         assert!(lock.contains(":: T::d :: requires"));
         let _ = std::fs::remove_dir_all(&d);
     }
