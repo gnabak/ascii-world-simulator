@@ -12,8 +12,10 @@ The implementer (the main Claude session) ships work as small, focused PRs. Ever
 4. **Critic.** Spawn the `critic` agent (`.claude/agents/critic.md`) with the PR number and the reviewer's report. It checks the review itself: findings that are wrong or unimportant are dropped, and anything the reviewer missed is added. Its output is the final report.
 5. **Back to the implementer.**
    - If the final report lists required changes: fix them on the same branch, then go back to step 3. Stop after 3 rounds and ask the owner.
-   - If the final report lists nothing: write it to `docs/reviews/pr-NN-short-slug.md`, ending with the line `Final verdict: MERGE`, commit, push, and run `gh pr merge --auto --merge`.
-6. **Auto-verify and merge.** GitHub merges when the required checks pass: `verify`, `tla`, `lock-guard`, `review-gate`. If a check fails, fix it and return to step 3.
+   - If the final report lists nothing: write it to `docs/reviews/pr-NN-short-slug.md`, ending with the line `Final verdict: MERGE`, commit and push.
+6. **Auto-verify and merge.** The push re-runs `ci` (jobs `verify`, `lock-guard`, `tla`, `review-gate`, plus the non-blocking `kani`). When `ci` succeeds on a PR into `main`, the `automerge` workflow merges it, deletes the branch and starts the Pages deploy. If a check fails, fix it and return to step 3.
+
+Open each PR against `main` only after the previous one has merged, so every PR's diff is its own work.
 
 The report file format is in `docs/reviews/README.md`.
 

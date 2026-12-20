@@ -72,7 +72,7 @@ pub fn ramp_index(v: f32, len: usize) -> usize { ... }
 
 Small and focused: one crate or one concern per PR. Branch names follow `pr/NN-short-slug`.
 
-Every PR goes through the review loop described in `CLAUDE.md` and leaves its report in `docs/reviews/pr-NN-short-slug.md`. Required checks: `verify`, `tla`, `lock-guard`, `review-gate`. With auto-merge on, GitHub merges once they pass.
+Every PR goes through the review loop described in `CLAUDE.md` and leaves its report in `docs/reviews/pr-NN-short-slug.md`. The `ci` workflow (`verify`, `tla`, `lock-guard`, `review-gate`) must pass; the `automerge` workflow then merges the PR.
 
 ## Definition of done
 
