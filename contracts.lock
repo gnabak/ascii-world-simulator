@@ -110,6 +110,7 @@ crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () &
 crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64) | p . 0 . is_finite () && p . 1 . is_finite ()
 
 ## protected files (sha256)
+d89ff3c347f5e3ced578e2d28977b6fa7bba25dba35a5ada18ad801adb78d93c crates/ascii-cli/tests/cli_spec.rs
 9fc57a5de47036781218e3564f0e316479a6202333adbd590ebed79df46e6a09 crates/ascii-contracts/src/lib.rs
 4affa16ac73a50551f6036e3b1aaddac97a49866674a8951b3fc5cd2a1656411 crates/ascii-contracts/tests/contracts_spec.rs
 77a9b111941ca37b93c669e7468e74795ccce3f027c2830975098e59e0afbb99 crates/ascii-core/tests/core_spec.rs
