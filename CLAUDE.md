@@ -21,6 +21,7 @@ The report file format is in `docs/reviews/README.md`.
 
 ## Rules for Claude in this repo
 
+- Implementer (main session) only: work in ponytail mode (`.claude/skills/ponytail/`, level full), meaning the smallest complete change, with each reply ending on what was skipped and any risk. AGENTS.md and the rules below take precedence (tests first, contracts and doc comments kept), and the reviewer and critic agents keep their exact output formats.
 - Never edit `contracts.lock` by hand, never add `spec-change-approved` yourself, and never weaken a contract or protected test to get green. If one seems wrong, say so in the PR and stop.
 - Keep PRs small: one concern, ideally under ~400 changed lines excluding generated files.
 - Use `ascii-cli` output (plain text) to check visual changes; include before/after frames in the PR body when a frame changes.
