@@ -6,7 +6,6 @@
 crates/ascii-core/src/integrate.rs :: euler :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
 crates/ascii-core/src/integrate.rs :: rk4 :: requires :: dt . is_finite () && dt > 0.0 && finite (y)
 crates/ascii-core/src/integrate.rs :: semi_implicit_euler :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
-crates/ascii-core/src/integrate.rs :: semi_implicit_euler :: ensures :: | r : & ([f64 ; N] , [f64 ; N]) | r . 0 . len () == N && r . 1 . len () == N
 crates/ascii-core/src/integrate.rs :: velocity_verlet :: requires :: dt . is_finite () && dt > 0.0 && finite (q) && finite (v)
 crates/ascii-core/src/params.rs :: ParamValues::defaults :: requires :: specs . iter () . all (| s | s . is_well_formed ())
 crates/ascii-core/src/params.rs :: ParamValues::defaults :: ensures :: | v : & ParamValues | v . is_valid_for (specs)
@@ -22,7 +21,7 @@ crates/ascii-core/src/params.rs :: ParamValues::to_query :: requires :: self . i
 crates/ascii-core/src/params.rs :: ParamValues::from_query :: requires :: specs . iter () . all (| s | s . is_well_formed ())
 crates/ascii-core/src/params.rs :: ParamValues::from_query :: ensures :: | r : & Result < ParamValues , ParamError >| r . as_ref () . map_or (true , | v | v . is_valid_for (specs))
 crates/ascii-core/src/rng.rs :: Pcg32::next_f64 :: ensures :: | x : & f64 | (0.0 .. 1.0) . contains (x)
-crates/ascii-core/src/rng.rs :: Pcg32::range :: requires :: lo . is_finite () && hi . is_finite () && lo < hi
+crates/ascii-core/src/rng.rs :: Pcg32::range :: requires :: lo . is_finite () && hi . is_finite () && lo < hi && (hi - lo) . is_finite ()
 crates/ascii-core/src/rng.rs :: Pcg32::range :: ensures :: | x : & f64 | * x >= lo && * x < hi
 crates/ascii-core/src/runner.rs :: Runner::invariant :: body :: { let dt = self . exp . meta () . dt ; self . acc . is_finite () && self . acc >= 0.0 && self . acc < dt && (SPEED_MIN ..= SPEED_MAX) . contains (& self . speed) && self . params . is_valid_for (self . exp . meta () . params) }
 crates/ascii-core/src/runner.rs :: Runner::new :: requires :: params . is_valid_for (exp . meta () . params)
@@ -110,7 +109,7 @@ crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64)
 ## protected files (sha256)
 e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
 ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
-77a9b111941ca37b93c669e7468e74795ccce3f027c2830975098e59e0afbb99 crates/ascii-core/tests/core_spec.rs
+fff4a053be96660a677f99d9196be3e552c56e729c2c4e28983071d11560807c crates/ascii-core/tests/core_spec.rs
 313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
-87a50dcc457d3d99a8e4d986afff8c51e157b9f0d9d339d8eac51e7e364c8a10 spec/tla/Runner.cfg
-6ef3af2cf986cfb71947f12ce633965018082f67c749793ca4dc1a4bdde096ce spec/tla/Runner.tla
+9733419478f959deee23e1e1ca31b76ebe03d5eb5bbbb2ae6ef9ce9001627cc1 spec/tla/Runner.cfg
+e6359cf43ff180996cb4b9b65d4db418c23032e94b5b5ea8d53006a067eff199 spec/tla/Runner.tla

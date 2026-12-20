@@ -363,7 +363,9 @@ enum Action {
 
 fn action() -> impl Strategy<Value = Action> {
     prop_oneof![
-        4 => (0.0f64..0.25).prop_map(Action::Frame),
+        3 => (0.0f64..0.25).prop_map(Action::Frame),
+        // Mostly below the cap, where the remainder arithmetic matters.
+        3 => (0.0f64..10.0 * toy::META.dt).prop_map(Action::Frame),
         1 => Just(Action::TogglePause),
         1 => Just(Action::StepOnce),
         1 => Just(Action::Reset),
@@ -376,18 +378,47 @@ proptest! {
     fn runner_conforms_to_the_tla_model(seed in any::<u64>(), actions in prop::collection::vec(action(), 1..200)) {
         let mut r = runner(seed);
         for a in actions {
-            let (tick0, paused0) = (r.tick(), r.paused());
+            let (tick0, paused0, acc0, speed0) = (r.tick(), r.paused(), r.accumulator(), r.speed());
+            let dt = toy::META.dt;
             match a {
-                Action::Frame(dt) => {
-                    let n = r.advance(dt);
+                Action::Frame(real_dt) => {
+                    let n = r.advance(real_dt);
                     prop_assert!(n <= MAX_TICKS_PER_FRAME);
                     prop_assert!(!paused0 || n == 0);           // PausedMeansFrozen
                     prop_assert_eq!(r.tick(), tick0 + n as u64);
+                    if paused0 {
+                        prop_assert_eq!(r.accumulator(), acc0);
+                    } else {
+                        // FrameMakesProgress
+                        prop_assert!(real_dt * speed0 < dt || n >= 1);
+                        // Conservation: below the cap, simulated time is neither lost nor invented.
+                        if n < MAX_TICKS_PER_FRAME {
+                            let err = (n as f64 * dt + r.accumulator() - (acc0 + real_dt * speed0)).abs();
+                            prop_assert!(err <= 4e-9 * dt, "time not conserved: error {err:e}");
+                        }
+                    }
                 }
-                Action::TogglePause => { r.toggle_pause(); prop_assert_eq!(r.paused(), !paused0); }
-                Action::StepOnce => { r.step_once(); prop_assert_eq!(r.tick(), tick0 + 1); }
-                Action::Reset => { r.reset(); prop_assert_eq!(r.tick(), 0); prop_assert_eq!(r.paused(), paused0); }
-                Action::Speed(s) => { r.set_speed(s); prop_assert_eq!(r.tick(), tick0); }
+                Action::TogglePause => {
+                    r.toggle_pause();
+                    prop_assert_eq!(r.paused(), !paused0);
+                    prop_assert_eq!(r.accumulator(), acc0);
+                }
+                Action::StepOnce => {
+                    r.step_once();
+                    prop_assert_eq!(r.tick(), tick0 + 1);
+                    prop_assert_eq!(r.accumulator(), acc0);
+                }
+                Action::Reset => {
+                    r.reset();
+                    prop_assert_eq!(r.tick(), 0);
+                    prop_assert_eq!(r.accumulator(), 0.0);
+                    prop_assert_eq!(r.paused(), paused0);
+                }
+                Action::Speed(s) => {
+                    r.set_speed(s);
+                    prop_assert_eq!(r.tick(), tick0);
+                    prop_assert_eq!(r.accumulator(), acc0);
+                }
             }
             prop_assert!(r.accumulator() >= 0.0 && r.accumulator() < toy::META.dt); // AccBounded
         }

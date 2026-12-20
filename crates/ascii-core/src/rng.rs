@@ -38,7 +38,7 @@ impl Pcg32 {
     }
 
     /// Uniform in [lo, hi).
-    #[requires(lo.is_finite() && hi.is_finite() && lo < hi)]
+    #[requires(lo.is_finite() && hi.is_finite() && lo < hi && (hi - lo).is_finite())]
     #[ensures(|x: &f64| *x >= lo && *x < hi)]
     pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
         let x = lo + (hi - lo) * self.next_f64();
