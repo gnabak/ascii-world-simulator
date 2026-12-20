@@ -1,3 +1,50 @@
 # ascii-world-simulator
 
-Physics and maths experiments rendered as text, in Rust and WebAssembly. Work in progress: the project is being built through small reviewed pull requests.
+Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in [Cascadia Mono](https://github.com/microsoft/cascadia-code) with braille, block and box glyphs drawn in code.
+
+**Live:** https://gnabak.github.io/ascii-world-simulator/
+
+The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x10`:
+
+```text
+    ⡏⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⡇   
+    ⡇                                       ⡇   
+    ⡇                                       ⡇   
+    ⡇                          ⣤⡄     ⣠⡄    ⡇   
+    ⡇                          ⠙⠁  ⠠⣶⡆⠙⠃    ⡇   
+    ⡇                                       ⡇   
+    ⡇                                       ⡇   
+    ⡇                                       ⡇   
+    ⡇                    ⢠⣄   ⢀⣤⡀           ⡇   
+    ⣇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣘⣛⣀⣀⣀⣈⣛⣁⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡇   
+```
+
+## Experiments
+
+| Id | What it shows |
+| --- | --- |
+| `ball` | Bouncing balls under gravity, losing speed at every bounce |
+
+Planned: double pendulum (chaos and integrator energy drift), Lorenz attractor.
+
+## Try it locally
+
+```sh
+cargo run -p ascii-cli -- list
+cargo run -p ascii-cli -- snapshot ball --tick 600 --mode braille
+cargo run -p ascii-cli -- check
+```
+
+## How correctness is kept
+
+- **Contracts.** Functions declare `#[requires]` and `#[ensures]`, checked in every test run and recorded in `contracts.lock`.
+- **Tests first.** Behaviour is specified in `crates/*/tests/` and per-experiment acceptance checks before it is implemented.
+- **Model checking.** The fixed-timestep loop is modelled in TLA+ (`spec/tla/Runner.tla`) and checked with TLC; a property test replays the same actions on the real code.
+- **Proofs.** Kani harnesses are written for some render functions; running them in CI waits on a fix to the contract macros.
+- **Golden frames.** Every experiment and render mode has a plain-text reference frame.
+
+See [AGENTS.md](AGENTS.md) for how to work in the repo and [CLAUDE.md](CLAUDE.md) for the review loop every PR goes through.
+
+## Licence
+
+MIT. Cascadia Mono is under the SIL Open Font License 1.1 (`crates/ascii-web/www/fonts/`).
