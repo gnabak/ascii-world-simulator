@@ -46,6 +46,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The PR head itself, not the refs/pull/N/merge commit with today's main.
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Reviewer and critic signed off on this exact code
         env:
           HEAD_REF: ${{ github.head_ref }}
