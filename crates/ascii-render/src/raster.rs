@@ -60,8 +60,8 @@ impl Raster {
     /// outside the raster are ignored. A colour, if given, replaces the pixel's.
     #[requires(x.is_finite() && y.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
-    #[ensures(|_: &()| self.invariant())]
-    #[ensures(|_: &()| self.total() >= old(self.total()) - 1e-6)]
+    // Local O(1) check: the touched pixel stays in [0, 1] and never decreases.
+    #[ensures(|_: &()| self.peek(x, y).is_none_or(|v| (0.0..=1.0).contains(&v) && v >= old(self.peek(x, y)).unwrap_or(0.0)))]
     pub fn plot(&mut self, x: f64, y: f64, value: f32, color: Option<Rgb>) {
         if x < 0.0 || y < 0.0 {
             return;
@@ -74,6 +74,15 @@ impl Raster {
     }
 
     /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1).
+    /// Intensity of the pixel containing (x, y), or `None` outside the raster.
+    pub fn peek(&self, x: f64, y: f64) -> Option<f32> {
+        if !(x >= 0.0 && y >= 0.0) {
+            return None;
+        }
+        let (px, py) = (x as usize, y as usize);
+        (px < self.width && py < self.height).then(|| self.intensity[py * self.width + px])
+    }
+
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]

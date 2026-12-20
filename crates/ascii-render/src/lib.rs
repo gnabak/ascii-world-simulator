@@ -18,7 +18,7 @@ pub use encode::{
     DEFAULT_RAMP, Mode, braille_bit, braille_char, encode, glyph_belongs_to, pixel_aspect, pixels_per_cell, ramp_index,
 };
 pub use raster::Raster;
-pub use view::View;
+pub use view::{MAX_COORD, MAX_EXTENT, MIN_EXTENT, View};
 
 /// Implemented by types with a structural invariant. Contracts call
 /// `invariant()` in their postconditions; tests call it after every operation.

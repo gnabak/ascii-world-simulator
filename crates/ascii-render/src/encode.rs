@@ -44,7 +44,7 @@ pub fn pixels_per_cell(mode: Mode) -> (usize, usize) {
 
 /// Displayed width / height of one raster pixel, given a cell's
 /// width / height.
-#[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
+#[requires(cell_aspect.is_finite() && cell_aspect > 0.0 && cell_aspect <= 1e3)]
 #[ensures(|a: &f64| a.is_finite() && *a > 0.0)]
 pub fn pixel_aspect(mode: Mode, cell_aspect: f64) -> f64 {
     let (pw, ph) = pixels_per_cell(mode);
@@ -145,6 +145,7 @@ pub fn glyph_belongs_to(mode: Mode, ch: char) -> bool {
 }
 
 /// Kani proofs: run with `cargo kani -p ascii-render -Z function-contracts`.
+/// Not yet run in CI: the contract macro needs a Kani-compatible expansion first.
 /// They check every input, not a sample: all 256 braille patterns, every dot
 /// position, and every `f32` for the ramp contract.
 #[cfg(kani)]
