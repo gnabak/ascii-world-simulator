@@ -1,0 +1,49 @@
+# Auto-merge: when the `ci` workflow succeeds on a pull request into main,
+# merge it. `ci` only succeeds when verify, lock-guard, tla and review-gate
+# pass, and review-gate requires docs/reviews/<branch>.md ending with
+# `Final verdict: MERGE` (the reviewer + critic loop in CLAUDE.md).
+#
+# Merges made with GITHUB_TOKEN do not trigger push workflows, so this job
+# starts the Pages deploy itself.
+name: automerge
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Ensure the owner-approval label exists
+        run: |
+          gh label create spec-change-approved --repo "$REPO" --color B60205 \
+            --description "Owner approves changing existing contracts or protected tests" 2>/dev/null || true
+      - name: Merge if this run verified the PR's current head
+        run: |
+          pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open \
+                 --json number,baseRefName,headRefOid,isDraft --jq '.[0] // empty')
+          if [ -z "$pr" ]; then echo "no open PR for $HEAD_BRANCH"; exit 0; fi
+          number=$(jq -r .number <<<"$pr")
+          base=$(jq -r .baseRefName <<<"$pr")
+          head=$(jq -r .headRefOid <<<"$pr")
+          draft=$(jq -r .isDraft <<<"$pr")
+          if [ "$base" != "main" ]; then echo "PR #$number targets $base; waits until it targets main"; exit 0; fi
+          if [ "$draft" = "true" ]; then echo "PR #$number is a draft"; exit 0; fi
+          if [ "$head" != "$HEAD_SHA" ]; then echo "PR #$number has a newer head; a later run decides"; exit 0; fi
+          gh pr merge "$number" --repo "$REPO" --merge --delete-branch --match-head-commit "$HEAD_SHA"
+          echo "merged PR #$number"
+          gh workflow run pages.yml --repo "$REPO" --ref main 2>/dev/null || echo "pages workflow not present yet"
