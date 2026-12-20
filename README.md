@@ -35,6 +35,13 @@ cargo run -p ascii-cli -- snapshot ball --tick 600 --mode braille
 cargo run -p ascii-cli -- check
 ```
 
+The website (needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.100`):
+
+```sh
+crates/ascii-web/build-site.sh dist
+python3 -m http.server -d dist 8000   # then open http://localhost:8000
+```
+
 ## How correctness is kept
 
 - **Contracts.** Functions declare `#[requires]` and `#[ensures]`, checked in every test run and recorded in `contracts.lock`.

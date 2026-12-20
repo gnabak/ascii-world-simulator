@@ -1,7 +1,9 @@
-// Smoke test for the built site, run by the pages workflow: `node smoke.mjs <dist>`.
-// Loads the real wasm bindings in Node and checks the page's HTML has every
-// element main.js looks up.
+// Smoke test for the built site, run in CI: `node smoke.mjs <dist>`.
+// Loads the real wasm bindings in Node, checks the page scripts parse and only
+// call methods the bindings have, and that index.html has every element and
+// file the page uses.
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 
@@ -34,6 +36,18 @@ check(threw, "bad query value did not throw");
 
 const html = readFileSync(join(dist, "index.html"), "utf8");
 const js = readFileSync(join(dist, "main.js"), "utf8");
+
+for (const f of ["main.js", "glyphs.js"]) {
+  const r = spawnSync(process.execPath, ["--check", "--input-type=module"], { input: readFileSync(join(dist, f)) });
+  check(r.status === 0, `${f} does not parse as a module:\n${r.stderr}`);
+}
+check(/<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="main\.js")[^>]*>/.test(html), 'index.html does not load main.js as type="module"');
+const used = (re) => [...new Set([...js.matchAll(re)].map((m) => m[1]))];
+const methods = used(/\bapp\.([A-Za-z_]\w*)\s*\(/g);
+const statics = used(/\bWebApp\.([A-Za-z_]\w*)/g);
+check(methods.length > 5, `found only ${methods.length} app methods in main.js`);
+for (const m of methods) check(typeof WebApp.prototype[m] === "function", `main.js calls app.${m}(), which the bindings do not have`);
+for (const m of statics) check(typeof WebApp[m] === "function", `main.js uses WebApp.${m}, which the bindings do not have`);
 const ids = [...js.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]);
 check(ids.length > 0, "no element lookups found in main.js");
 for (const id of new Set(ids)) check(html.includes(`id="${id}"`), `index.html has no #${id}`);
@@ -41,4 +55,4 @@ for (const f of ["style.css", "glyphs.js", "fonts/cascadia-mono-latin-400-normal
   check(html.includes(f) || js.includes(f), `${f} not referenced`);
   readFileSync(join(dist, f));
 }
-console.log(`smoke ok: ${ids.length} element lookups, frame ${app.cols()}x${app.rows()}, tick ${app.tick()}`);
+console.log(`smoke ok: ${new Set(ids).size} elements, ${methods.length + statics.length} binding methods, frame ${app.cols()}x${app.rows()}`);

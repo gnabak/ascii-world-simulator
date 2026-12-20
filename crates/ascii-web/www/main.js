@@ -17,10 +17,13 @@ async function main() {
   await document.fonts.load(`${FONT_PX}px "Cascadia Mono"`).catch(() => {});
 
   let app;
+  let badLink = false;
   try {
     app = new WebApp(location.search);
   } catch (e) {
-    $("hud").textContent = `error: ${e.message ?? e}. Showing defaults.`;
+    // Stays visible until the user changes something; the link is kept as is.
+    showError(`This link has a bad value (${e.message ?? e}). Showing the defaults.`);
+    badLink = true;
     app = new WebApp("");
   }
 
@@ -84,7 +87,10 @@ async function main() {
     $("experiments").append(a);
   }
 
-  const syncUrl = () => history.replaceState(null, "", `?${app.query()}`);
+  const syncUrl = () => {
+    $("error").hidden = true;
+    history.replaceState(null, "", `?${app.query()}`);
+  };
 
   for (const m of ["braille", "ramp", "half"]) {
     const b = document.createElement("button");
@@ -162,7 +168,7 @@ async function main() {
 
   syncModes();
   setPauseLabel();
-  syncUrl();
+  if (!badLink) syncUrl();
   new ResizeObserver(() => { layout(); paint(); }).observe(canvas);
   layout();
 
@@ -177,7 +183,13 @@ async function main() {
   requestAnimationFrame(loop);
 }
 
+function showError(msg) {
+  const el = document.getElementById("error");
+  el.textContent = msg;
+  el.hidden = false;
+}
+
 main().catch((e) => {
-  document.getElementById("hud").textContent = `failed to start: ${e.message ?? e}`;
+  showError(`failed to start: ${e.message ?? e}`);
   console.error(e);
 });

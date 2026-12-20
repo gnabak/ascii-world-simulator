@@ -1,27 +1,23 @@
-# Builds the website and deploys it to GitHub Pages on every push to main.
-# On pull requests it only builds and smoke-tests the page (no deploy).
+# Builds the website and deploys it to GitHub Pages from main (on push, or
+# when automerge dispatches it). Pull requests build and smoke-test the site
+# in ci.yml, so a merge waits for that check.
 name: pages
 
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  WASM_BINDGEN_VERSION: "0.2.100" # must match the wasm-bindgen pin in crates/ascii-web/Cargo.toml
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,30 +25,27 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: Install wasm-bindgen-cli
-        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
-      - name: Build
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.100 # must match the wasm-bindgen pin in crates/ascii-web/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and smoke test
         run: |
-          cargo build -p ascii-web --target wasm32-unknown-unknown --release
-          mkdir -p dist
-          cp -r crates/ascii-web/www/. dist/
-          wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
-            target/wasm32-unknown-unknown/release/ascii_web.wasm
-          cargo run --quiet -p ascii-cli -- snapshot ball --tick 600 --size 80x24 > dist/preview-ball.txt
-          ls -la dist dist/pkg
-      - name: Smoke test the bindings and the page
-        run: node crates/ascii-web/smoke.mjs dist
-      - uses: actions/configure-pages@v5
-        if: github.event_name != 'pull_request'
+          crates/ascii-web/build-site.sh dist
+          node crates/ascii-web/smoke.mjs dist
+          echo "$GITHUB_SHA" > dist/version.txt
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -63,8 +56,13 @@ jobs:
         env:
           URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          sleep 10
-          curl -sSf "$URL" | grep -q '<canvas id="screen"'
-          curl -sSf -o /dev/null -w '%{http_code} %{content_type}\n' "${URL}pkg/ascii_web_bg.wasm" | tee wasm.txt
+          # Wait for this deploy (not a cached older one) to be served.
+          for i in $(seq 1 30); do
+            [ "$(curl -sSf "${URL}version.txt" 2>/dev/null)" = "$GITHUB_SHA" ] && break
+            sleep 10
+          done
+          [ "$(curl -sSf "${URL}version.txt")" = "$GITHUB_SHA" ] || { echo "::error::live site is not this commit"; exit 1; }
+          curl -sSf --retry 3 "$URL" | grep -q '<canvas id="screen"'
+          curl -sSf --retry 3 -o /dev/null -w '%{http_code} %{content_type}\n' "${URL}pkg/ascii_web_bg.wasm" | tee wasm.txt
           grep -q '^200 application/wasm' wasm.txt
           echo "live at $URL"
