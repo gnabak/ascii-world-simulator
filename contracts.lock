@@ -108,6 +108,10 @@ crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | v . co
 crates/ascii-render/src/view.rs :: View::fit :: ensures :: | v : & View | ((v . sx * pixel_aspect) - v . sy) . abs () <= 1e-9 * v . sy . max (1.0)
 crates/ascii-render/src/view.rs :: View::to_px :: requires :: x . is_finite () && y . is_finite ()
 crates/ascii-render/src/view.rs :: View::to_px :: ensures :: | p : & (f64 , f64) | p . 0 . is_finite () && p . 1 . is_finite ()
+crates/ascii-web/src/app.rs :: App::resize :: requires :: cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024
+crates/ascii-web/src/app.rs :: App::resize :: requires :: cell_aspect . is_finite () && cell_aspect > 0.0
+crates/ascii-web/src/app.rs :: App::resize :: ensures :: | _ : & () | self . grid . cols () == cols && self . grid . rows () == rows
+crates/ascii-web/src/app.rs :: App::frame :: ensures :: | _ : & u32 | self . grid . invariant ()
 
 ## protected files (sha256)
 d89ff3c347f5e3ced578e2d28977b6fa7bba25dba35a5ada18ad801adb78d93c crates/ascii-cli/tests/cli_spec.rs
@@ -119,5 +123,6 @@ d89ff3c347f5e3ced578e2d28977b6fa7bba25dba35a5ada18ad801adb78d93c crates/ascii-cl
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
 0daf67100c9b13bf0b0b7b49c6adcd245428afe0226fb42097d0105ffb5ac533 crates/ascii-render/tests/render_spec.rs
+eacc9026be02f4f711184333a1fdd329709b1c6b32699a6522e82f67ee600c13 crates/ascii-web/tests/web_spec.rs
 87a50dcc457d3d99a8e4d986afff8c51e157b9f0d9d339d8eac51e7e364c8a10 spec/tla/Runner.cfg
 6ef3af2cf986cfb71947f12ce633965018082f67c749793ca4dc1a4bdde096ce spec/tla/Runner.tla
