@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "ascii-cli"
+version = "0.1.0"
+dependencies = [
+ "ascii-core",
+ "ascii-experiments",
+ "ascii-render",
+]
+
+[[package]]
 name = "ascii-contracts"
 version = "0.1.0"
 dependencies = [

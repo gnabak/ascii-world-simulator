@@ -38,6 +38,8 @@ jobs:
         run: cargo test --workspace
       - name: Contract lock is current
         run: cargo xtask lock --check
+      - name: Acceptance checks
+        run: cargo run --quiet -p ascii-cli -- check
       - name: Golden frames change only with a reason
         if: github.event_name == 'pull_request'
         env:
