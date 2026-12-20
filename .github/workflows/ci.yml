@@ -36,8 +36,29 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests (contracts checked at runtime in every test)
         run: cargo test --workspace
+      - name: Contract lock is current
+        run: cargo xtask lock --check
 
 
+  lock-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Existing contracts and protected tests are unchanged (or approved)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'spec-change-approved') }}
+        run: |
+          if [ "$APPROVED" = "true" ]; then
+            echo "spec-change-approved label present; skipping guard"
+            exit 0
+          fi
+          cargo xtask lock-guard "$BASE"
 
   review-gate:
     if: github.event_name == 'pull_request'
