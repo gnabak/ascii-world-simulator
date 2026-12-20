@@ -1,0 +1,57 @@
+# Auto-verify for every pull request. The required checks in the `main`
+# ruleset are listed in CLAUDE.md. When all pass on a PR
+# with auto-merge enabled, GitHub merges it.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests (contracts checked at runtime in every test)
+        run: cargo test --workspace
+
+
+
+  review-gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reviewer and critic signed off
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          file="docs/reviews/${HEAD_REF//\//-}.md"
+          [ -f "$file" ] || { echo "::error::Missing $file (reviewer + critic report)"; exit 1; }
+          grep -qx 'Final verdict: MERGE' "$file" \
+            || { echo "::error::$file does not end the review loop with 'Final verdict: MERGE'"; exit 1; }
+          echo "review report found: $file"
+
