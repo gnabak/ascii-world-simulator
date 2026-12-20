@@ -1,0 +1,7 @@
+/target
+/dist
+/crates/ascii-web/www/pkg
+*.swp
+.DS_Store
+/spec/tla/states
+/spec/tla/*.old
