@@ -1,0 +1,143 @@
+//! The fixed-timestep loop shared by every frontend.
+//!
+//! The state machine here is modelled in `spec/tla/Runner.tla` and checked
+//! with TLC. `tests/runner_spec.rs` replays random action sequences against
+//! this implementation and asserts the same invariants, so the model and the
+//! code cannot drift apart silently.
+
+use crate::experiment::{Experiment, Metric};
+use crate::params::{ParamError, ParamValue, ParamValues};
+use ascii_contracts::{ensures, requires};
+use ascii_render::{CellGrid, Invariant, Mode, Raster, View, encode, pixel_aspect, pixels_per_cell};
+
+/// Most ticks one frame may run. Extra backlog is dropped so a slow frame
+/// can never make the next one slower ("spiral of death").
+pub const MAX_TICKS_PER_FRAME: u32 = 8;
+pub const SPEED_MIN: f64 = 0.1;
+pub const SPEED_MAX: f64 = 10.0;
+
+pub struct Runner {
+    exp: Box<dyn Experiment>,
+    params: ParamValues,
+    seed: u64,
+    tick: u64,
+    paused: bool,
+    speed: f64,
+    /// Simulated time owed but not yet stepped, in seconds. Always in [0, dt).
+    acc: f64,
+}
+
+impl Invariant for Runner {
+    fn invariant(&self) -> bool {
+        let dt = self.exp.meta().dt;
+        self.acc.is_finite()
+            && self.acc >= 0.0
+            && self.acc < dt
+            && (SPEED_MIN..=SPEED_MAX).contains(&self.speed)
+            && self.params.is_valid_for(self.exp.meta().params)
+    }
+}
+
+impl Runner {
+    /// Build and reset the experiment.
+    #[requires(params.is_valid_for(exp.meta().params))]
+    #[ensures(|r: &Runner| r.invariant() && r.tick() == 0 && !r.paused() && r.speed() == 1.0)]
+    pub fn new(exp: Box<dyn Experiment>, params: ParamValues, seed: u64) -> Runner {
+        todo!()
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    pub fn params(&self) -> &ParamValues {
+        &self.params
+    }
+
+    pub fn experiment(&self) -> &dyn Experiment {
+        self.exp.as_ref()
+    }
+
+    pub fn accumulator(&self) -> f64 {
+        self.acc
+    }
+
+    /// Account for `real_dt` seconds of wall-clock time and run the ticks it
+    /// pays for, at most [`MAX_TICKS_PER_FRAME`]. Returns the ticks run.
+    #[requires(real_dt.is_finite() && real_dt >= 0.0)]
+    #[ensures(|n: &u32| *n <= MAX_TICKS_PER_FRAME)]
+    #[ensures(|n: &u32| !self.paused || *n == 0)]
+    #[ensures(|n: &u32| self.tick == old(self.tick) + *n as u64)]
+    #[ensures(|_: &u32| self.paused == old(self.paused) && self.invariant())]
+    pub fn advance(&mut self, real_dt: f64) -> u32 {
+        todo!()
+    }
+
+    /// Run exactly one tick, paused or not.
+    #[ensures(|_: &()| self.tick == old(self.tick) + 1)]
+    #[ensures(|_: &()| self.paused == old(self.paused) && self.invariant())]
+    pub fn step_once(&mut self) {
+        todo!()
+    }
+
+    #[ensures(|_: &()| self.paused != old(self.paused) && self.tick == old(self.tick))]
+    pub fn toggle_pause(&mut self) {
+        todo!()
+    }
+
+    #[requires(speed.is_finite() && (SPEED_MIN..=SPEED_MAX).contains(&speed))]
+    #[ensures(|_: &()| self.speed == speed && self.invariant())]
+    pub fn set_speed(&mut self, speed: f64) {
+        todo!()
+    }
+
+    /// Back to tick 0 with the current params and seed. Afterwards the state
+    /// equals a freshly built runner's.
+    #[ensures(|_: &()| self.tick == 0 && self.acc == 0.0 && self.paused == old(self.paused) && self.invariant())]
+    pub fn reset(&mut self) {
+        todo!()
+    }
+
+    /// Change the seed and reset.
+    #[ensures(|_: &()| self.seed == seed && self.tick == 0)]
+    pub fn reseed(&mut self, seed: u64) {
+        todo!()
+    }
+
+    /// Change one parameter live. On error nothing changes.
+    #[ensures(|r: &Result<(), ParamError>| self.invariant() && (r.is_err() || self.params.get(key) == Some(value)))]
+    pub fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
+        todo!()
+    }
+
+    pub fn metrics(&self) -> Vec<Metric> {
+        self.exp.metrics()
+    }
+
+    /// FNV-1a hash of the experiment's state bits; equal hashes on two
+    /// platforms mean bit-identical simulations.
+    pub fn state_hash(&self) -> u64 {
+        todo!()
+    }
+
+    /// Draw the current state into a fresh grid. `cell_aspect` is a cell's
+    /// displayed width / height (about 0.5 for most monospace fonts).
+    #[requires(cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024)]
+    #[requires(cell_aspect.is_finite() && cell_aspect > 0.0)]
+    #[ensures(|g: &CellGrid| g.cols() == cols && g.rows() == rows && g.invariant())]
+    pub fn render(&self, cols: usize, rows: usize, mode: Mode, cell_aspect: f64) -> CellGrid {
+        todo!()
+    }
+}
