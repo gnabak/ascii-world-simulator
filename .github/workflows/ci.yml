@@ -1,6 +1,5 @@
-# Auto-verify for every pull request. The required checks in the `main`
-# ruleset are listed in CLAUDE.md. When all pass on a PR
-# with auto-merge enabled, GitHub merges it.
+# Auto-verify for every pull request. When this workflow succeeds on a PR
+# into main, .github/workflows/automerge.yml merges it.
 name: ci
 
 on:
@@ -45,13 +44,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Reviewer and critic signed off
+        with:
+          fetch-depth: 0
+          # The PR head itself, not the refs/pull/N/merge commit with today's main.
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Reviewer and critic signed off on this exact code
         env:
           HEAD_REF: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           file="docs/reviews/${HEAD_REF//\//-}.md"
           [ -f "$file" ] || { echo "::error::Missing $file (reviewer + critic report)"; exit 1; }
-          grep -qx 'Final verdict: MERGE' "$file" \
-            || { echo "::error::$file does not end the review loop with 'Final verdict: MERGE'"; exit 1; }
-          echo "review report found: $file"
+          git diff --name-only "$BASE"...HEAD | grep -qxF "$file" \
+            || { echo "::error::$file was not written in this PR"; exit 1; }
+          [ "$(tail -n1 "$file")" = "Final verdict: MERGE" ] \
+            || { echo "::error::$file must end with 'Final verdict: MERGE'"; exit 1; }
+          sha=$(sed -n 's/^Reviewed-SHA: \([0-9a-f]\{40\}\)$/\1/p' "$file" | head -n1)
+          [ -n "$sha" ] || { echo "::error::$file has no 'Reviewed-SHA: <40-hex sha>' line"; exit 1; }
+          git merge-base --is-ancestor "$sha" HEAD \
+            || { echo "::error::Reviewed-SHA $sha is not in this branch"; exit 1; }
+          changed=$(git diff --name-only "$sha" HEAD | grep -vxF "$file" || true)
+          [ -z "$changed" ] || { echo "::error::Changed after review (re-run the review loop):"; echo "$changed"; exit 1; }
+          echo "review report $file covers $sha"
 
