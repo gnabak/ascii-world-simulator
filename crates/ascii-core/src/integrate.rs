@@ -5,7 +5,7 @@
 //! * [`semi_implicit_euler`] and [`velocity_verlet`] — symplectic: energy
 //!   error stays bounded instead of drifting.
 
-use ascii_contracts::{ensures, requires};
+use ascii_contracts::requires;
 
 fn finite<const N: usize>(v: &[f64; N]) -> bool {
     v.iter().all(|x| x.is_finite())
@@ -32,7 +32,6 @@ pub fn rk4<const N: usize>(y: &[f64; N], dt: f64, f: impl Fn(&[f64; N]) -> [f64;
 /// Semi-implicit (symplectic) Euler for q'' = a(q): update velocity first,
 /// then position with the new velocity. Returns (q, v).
 #[requires(dt.is_finite() && dt > 0.0 && finite(q) && finite(v))]
-#[ensures(|r: &([f64; N], [f64; N])| r.0.len() == N && r.1.len() == N)]
 pub fn semi_implicit_euler<const N: usize>(
     q: &[f64; N],
     v: &[f64; N],

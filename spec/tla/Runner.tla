@@ -104,5 +104,23 @@ PausedMeansFrozen == lastPaused => lastRun = 0
 \* simulated time always runs at least one tick.
 FrameMakesProgress == (~lastPaused /\ lastF * speed >= D) => lastRun >= 1
 
+\* Conservation (action property): a running frame never runs more ticks
+\* than its simulated time pays for, and below the cap turns exactly that
+\* time into ticks plus remainder; paused frames, TogglePause and SetSpeed
+\* change neither tick nor remainder; StepOnce runs one tick and keeps the
+\* remainder; Reset clears it.
+Conservation ==
+    [][ /\ \A f \in 0..MaxF :
+              (Frame(f) /\ ~paused) => tick' * D <= tick * D + acc + f * speed
+        /\ \A f \in 0..MaxF :
+              (Frame(f) /\ ~paused /\ lastRun' < MaxTicks)
+                  => tick' * D + acc' = tick * D + acc + f * speed
+        /\ \A f \in 0..MaxF : (Frame(f) /\ paused) => (tick' = tick /\ acc' = acc)
+        /\ TogglePause => (tick' = tick /\ acc' = acc)
+        /\ \A s \in Speeds : SetSpeed(s) => (tick' = tick /\ acc' = acc)
+        /\ StepOnce => (tick' = tick + 1 /\ acc' = acc)
+        /\ Reset => acc' = 0
+      ]_vars
+
 Constraint == tick <= TickBound
 =============================================================================
