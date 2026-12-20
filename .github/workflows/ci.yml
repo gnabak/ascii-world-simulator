@@ -38,6 +38,15 @@ jobs:
         run: cargo test --workspace
       - name: Contract lock is current
         run: cargo xtask lock --check
+      - name: Golden frames change only with a reason
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --name-only "$BASE" HEAD | grep -q '^crates/.*/tests/golden/'; then
+            git log --format=%B "$BASE"..HEAD | grep -q '^Golden:' \
+              || { echo "::error::Golden frames changed but no commit has a 'Golden:' line explaining why"; exit 1; }
+          fi
 
   tla:
     runs-on: ubuntu-latest

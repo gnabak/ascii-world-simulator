@@ -4,6 +4,7 @@ members = [
     "crates/ascii-contracts",
     "crates/ascii-render",
     "crates/ascii-core",
+    "crates/ascii-experiments",
     "xtask",
 ]
 
@@ -18,6 +19,7 @@ rust-version = "1.88" # let-chains in ascii-contracts
 ascii-contracts = { path = "crates/ascii-contracts" }
 ascii-render = { path = "crates/ascii-render" }
 ascii-core = { path = "crates/ascii-core" }
+ascii-experiments = { path = "crates/ascii-experiments" }
 libm = "0.2"
 proptest = "1"
 
