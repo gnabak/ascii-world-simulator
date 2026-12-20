@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ascii-world-simulator</title>
+  <meta name="description" content="Physics and maths experiments rendered as ASCII, written in Rust and compiled to WebAssembly.">
+  <link rel="preload" href="fonts/cascadia-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">ascii-world-simulator</a>
+    <nav id="experiments" aria-label="Experiments"></nav>
+    <a class="dim" href="https://github.com/gnabak/ascii-world-simulator">github</a>
+  </header>
+  <main>
+    <section class="stage">
+      <h1 id="title"></h1>
+      <p id="blurb" class="dim"></p>
+      <p id="error" role="alert" hidden></p>
+      <canvas id="screen" role="img" aria-label="Simulation"></canvas>
+      <pre id="hud" aria-live="off"></pre>
+      <p class="dim keys">[space] pause &nbsp; [.] step &nbsp; [+/-] speed &nbsp; [m] mode &nbsp; [r] reset &nbsp; [s] new seed</p>
+    </section>
+    <aside>
+      <fieldset>
+        <legend>render</legend>
+        <div id="modes" role="radiogroup" aria-label="Render mode"></div>
+      </fieldset>
+      <fieldset>
+        <legend>parameters</legend>
+        <div id="params"></div>
+      </fieldset>
+      <fieldset>
+        <legend>run</legend>
+        <button id="pause">pause</button>
+        <button id="step">step</button>
+        <button id="reset">reset</button>
+        <button id="reseed">new seed</button>
+        <label class="row">speed <input id="speed" type="range" min="0.1" max="10" step="0.1" value="1"><output id="speed-out">1.0x</output></label>
+        <button id="copy">copy link</button>
+      </fieldset>
+    </aside>
+  </main>
+  <noscript>This page needs JavaScript and WebAssembly.</noscript>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

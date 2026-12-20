@@ -41,8 +41,16 @@ jobs:
         run: cargo xtask lock --check
       - name: Acceptance checks
         run: cargo run --quiet -p ascii-cli -- check
-      - name: WebAssembly build
-        run: cargo build -p ascii-web --target wasm32-unknown-unknown --release
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.100 # must match the wasm-bindgen pin in crates/ascii-web/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Website build and smoke test
+        run: |
+          crates/ascii-web/build-site.sh dist
+          node crates/ascii-web/smoke.mjs dist
       - name: Golden frames change only with a reason
         if: github.event_name == 'pull_request'
         env:

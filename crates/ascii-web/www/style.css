@@ -1,0 +1,93 @@
+@font-face {
+  font-family: "Cascadia Mono";
+  src: url("fonts/cascadia-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #0d0f12;
+  --fg: #d6dbe2;
+  --dim: #6e7681;
+  --accent: #78dcaa;
+  --line: #2a2f36;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.4 "Cascadia Mono", ui-monospace, monospace;
+}
+
+a { color: inherit; }
+.dim { color: var(--dim); }
+
+header {
+  display: flex;
+  gap: 2ch;
+  align-items: baseline;
+  padding: 1ch 2ch;
+  border-bottom: 1px solid var(--line);
+}
+header .brand { color: var(--accent); text-decoration: none; }
+header nav { display: flex; gap: 2ch; flex: 1; }
+header nav a { color: var(--dim); text-decoration: none; }
+header nav a[aria-current="page"] { color: var(--fg); }
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30ch;
+  gap: 2ch;
+  padding: 2ch;
+}
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+}
+
+h1 { font-size: 15px; font-weight: 400; color: var(--accent); margin: 0; }
+h1::before { content: "── "; color: var(--dim); }
+#blurb { margin: 0.5ch 0 1.5ch; }
+
+canvas {
+  display: block;
+  width: 100%;
+  height: min(70vh, 60vw);
+  border: 1px solid var(--line);
+}
+
+#hud { margin: 1ch 0 0; white-space: pre-wrap; }
+#error { margin: 0 0 1ch; color: #ff9b8a; }
+.keys { margin: 0.5ch 0 0; }
+
+fieldset {
+  border: 1px solid var(--line);
+  margin: 0 0 2ch;
+  padding: 1ch 1.5ch;
+}
+legend { color: var(--accent); padding: 0 0.5ch; }
+
+label.row, .param {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.25ch;
+  margin: 0.75ch 0;
+}
+.param .name { display: flex; justify-content: space-between; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+button {
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 1px solid var(--line);
+  padding: 0.25ch 1ch;
+  margin: 0 0.5ch 0.5ch 0;
+  cursor: pointer;
+}
+button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
+button[aria-checked="true"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
