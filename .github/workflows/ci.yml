@@ -87,4 +87,3 @@ jobs:
           changed=$(git diff --name-only "$sha" HEAD | grep -vxF "$file" || true)
           [ -z "$changed" ] || { echo "::error::Changed after review (re-run the review loop):"; echo "$changed"; exit 1; }
           echo "review report $file covers $sha"
-
