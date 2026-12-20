@@ -12,7 +12,7 @@ The implementer (the main Claude session) ships work as small, focused PRs. Ever
 4. **Critic.** Spawn the `critic` agent (`.claude/agents/critic.md`) with the PR number and the reviewer's report. It checks the review itself: findings that are wrong or unimportant are dropped, and anything the reviewer missed is added. Its output is the final report.
 5. **Back to the implementer.**
    - If the final report lists required changes: fix them on the same branch, then go back to step 3. Stop after 3 rounds and ask the owner.
-   - If the final report lists nothing: write it to `docs/reviews/pr-NN-short-slug.md`, ending with the line `Final verdict: MERGE`, commit and push.
+   - If the final report lists nothing: write it to `docs/reviews/pr-NN-short-slug.md` with a `Reviewed-SHA:` line naming the commit that was reviewed, ending with the line `Final verdict: MERGE`. Commit only that file, and push.
 6. **Auto-verify and merge.** The push re-runs `ci` (jobs `verify`, `lock-guard`, `tla`, `review-gate`, plus the non-blocking `kani`). When `ci` succeeds on a PR into `main`, the `automerge` workflow merges it, deletes the branch and starts the Pages deploy. If a check fails, fix it and return to step 3.
 
 Open each PR against `main` only after the previous one has merged, so every PR's diff is its own work.
@@ -21,6 +21,7 @@ The report file format is in `docs/reviews/README.md`.
 
 ## Rules for Claude in this repo
 
+- Implementer (main session) only: work in ponytail mode (`.claude/skills/ponytail/`, level full), meaning the smallest complete change, with each reply ending on what was skipped and any risk. AGENTS.md and the rules below take precedence (tests first, contracts and doc comments kept), and the reviewer and critic agents keep their exact output formats.
 - Never edit `contracts.lock` by hand, never add `spec-change-approved` yourself, and never weaken a contract or protected test to get green. If one seems wrong, say so in the PR and stop.
 - Keep PRs small: one concern, ideally under ~400 changed lines excluding generated files.
 - Use `ascii-cli` output (plain text) to check visual changes; include before/after frames in the PR body when a frame changes.
