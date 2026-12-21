@@ -80,9 +80,14 @@ pub struct Ball {
 
 impl Ball {
     pub fn boxed() -> Box<dyn Experiment> {
+        Box::new(Ball::new(&ParamValues::defaults(PARAMS), 0))
+    }
+
+    /// Balls with the given parameters, placed from `seed`.
+    pub fn new(params: &ParamValues, seed: u64) -> Ball {
         let mut b = Ball::empty();
-        b.reset(&ParamValues::defaults(PARAMS), 0);
-        Box::new(b)
+        b.reset(params, seed);
+        b
     }
 
     pub(crate) fn empty() -> Ball {
