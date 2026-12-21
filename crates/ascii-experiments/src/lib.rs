@@ -7,6 +7,7 @@
 
 pub mod ball;
 pub mod check;
+pub mod lorenz;
 pub mod pendulum;
 
 use ascii_core::{Experiment, ParamValues, Registration, Runner};
@@ -16,6 +17,7 @@ pub use check::{Check, CheckResult};
 pub static REGISTRY: &[Registration] = &[
     Registration { meta: &ball::META, build: ball::Ball::boxed },
     Registration { meta: &pendulum::META, build: pendulum::Pendulum::boxed },
+    Registration { meta: &lorenz::META, build: lorenz::Lorenz::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -23,6 +25,7 @@ pub fn checks_for(id: &str) -> &'static [Check] {
     match id {
         "ball" => ball::checks::CHECKS,
         "pendulum" => pendulum::checks::CHECKS,
+        "lorenz" => lorenz::checks::CHECKS,
         _ => &[],
     }
 }
