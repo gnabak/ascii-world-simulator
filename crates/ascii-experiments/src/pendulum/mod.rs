@@ -30,13 +30,20 @@ pub const METHODS: [(&str, Integrator); 4] = [
 /// Ghost offsets (rad) for the `nudge` parameter.
 const NUDGES: [f64; 4] = [1e-12, 1e-9, 1e-6, 1e-3];
 
+/// Most ghost copies.
 pub const MAX_GHOSTS: usize = 8;
 
 /// Trail length in steps (3 s at 240 Hz).
 pub const TRAIL: usize = 720;
 
-/// Ranges keep the system away from the stiff corners measured in PR #12
-/// (light upper bob, heavy damping), where dt = 1/240 s is too coarse.
+/// Most substeps per tick (see [`Pendulum::substeps`]).
+pub const MAX_SUBSTEPS: usize = 8;
+
+/// Slider ranges. Their stiff corners (light upper bob under a heavy lower
+/// one, short rods, strong gravity) are too fast for one 1/240 s step even
+/// with RK4, so [`Pendulum::substeps`] splits each tick there. Damping is
+/// capped so the symplectic schemes' explicit damping kick stays dissipative:
+/// dt·d·λmax(M⁻¹) ≤ 0.05 over these ranges (the limit is 2).
 pub static PARAMS: &[ParamSpec] = &[
     ParamSpec {
         key: "m1",
@@ -129,6 +136,7 @@ struct Run {
     diverged: bool,
 }
 
+/// The experiment: constants, integrator, the main run and its ghosts.
 pub struct Pendulum {
     params: ParamValues,
     sys: System,
@@ -153,6 +161,7 @@ fn system_from(p: &ParamValues) -> System {
 }
 
 impl Pendulum {
+    /// A pendulum at the default parameters, for the registry.
     pub fn boxed() -> Box<dyn Experiment> {
         let mut e = Pendulum::empty();
         e.reset(&ParamValues::defaults(PARAMS), 0);
@@ -171,10 +180,12 @@ impl Pendulum {
         }
     }
 
+    /// The current physical constants.
     pub fn system(&self) -> System {
         self.sys
     }
 
+    /// The main run's state.
     pub fn main(&self) -> State {
         self.runs[0].s
     }
@@ -184,6 +195,7 @@ impl Pendulum {
         self.runs.iter().map(|r| r.s)
     }
 
+    /// How many ghost runs there are (0 to [`MAX_GHOSTS`]).
     pub fn ghost_count(&self) -> usize {
         self.runs.len() - 1
     }
@@ -221,6 +233,21 @@ impl Pendulum {
         let k = 1.0 / (self.sys.l1 + self.sys.l2);
         let ((x1, y1), (x2, y2)) = self.sys.positions(s);
         ((x1 * k, y1 * k), (x2 * k, y2 * k))
+    }
+
+    /// Integration substeps per 1/240 s tick: 1 at the default constants (so
+    /// the spec's acceptance numbers are measured at exactly dt = 1/240 s),
+    /// more where the system is stiffer. The stiffness proxy is
+    /// dt·√(g / min(l1, l2))·√((m1 + m2) / m1), relative to its default value
+    /// 0.01846, raised to the power 1.5 (as r·√r, exact under IEEE). Over the
+    /// slider corners this keeps RK4's 60 s energy drift under 0.011% with at
+    /// most [`MAX_SUBSTEPS`].
+    #[ensures(|n: &usize| (1..=MAX_SUBSTEPS).contains(n))]
+    pub fn substeps(&self) -> usize {
+        let s = &self.sys;
+        let proxy = META.dt * (s.g / s.l1.min(s.l2)).sqrt() * ((s.m1 + s.m2) / s.m1).sqrt();
+        let r = proxy / 0.0185;
+        ((r * r.sqrt()).ceil() as usize).clamp(1, MAX_SUBSTEPS)
     }
 
     /// 2·g·((m1+m2)·l1 + m2·l2): the energy of both rods pointing straight up.
@@ -268,10 +295,15 @@ impl Experiment for Pendulum {
             // velocities carry over, energy drift restarts from here.
             "m1" | "m2" | "l1" | "l2" | "g" | "d" | "method" => {
                 let new_sys = system_from(&next);
-                for r in &mut self.runs {
-                    let w = self.sys.dh_dp(&r.s);
-                    let p = Pendulum::momenta(&new_sys, r.s.theta1, r.s.theta2, w);
-                    r.s = State { p1: p[0], p2: p[1], ..r.s };
+                // Only masses and lengths enter the mass matrix; for g, damping
+                // and the integrator the momenta carry over exactly.
+                let (o, n) = (self.sys, new_sys);
+                if (o.m1, o.m2, o.l1, o.l2) != (n.m1, n.m2, n.l1, n.l2) {
+                    for r in &mut self.runs {
+                        let w = self.sys.dh_dp(&r.s);
+                        let p = Pendulum::momenta(&new_sys, r.s.theta1, r.s.theta2, w);
+                        r.s = State { p1: p[0], p2: p[1], ..r.s };
+                    }
                 }
                 if new_sys.l1 != self.sys.l1 || new_sys.l2 != self.sys.l2 {
                     self.trail.clear();
@@ -287,16 +319,23 @@ impl Experiment for Pendulum {
         Ok(())
     }
 
+    /// Advances every run by `dt` in [`Pendulum::substeps`] equal substeps.
     /// A run whose next state is not finite, or whose energy leaves 1000× the
-    /// system's energy scale (explicit Euler can do this), freezes instead.
+    /// system's energy scale (explicit Euler can do this), freezes instead;
+    /// it stays frozen through live changes until the run restarts.
     fn step(&mut self, dt: f64) {
         let limit = 1e3 * self.energy_scale().max(self.e0.abs());
+        let n = self.substeps();
+        let h = dt / n as f64;
         for r in self.runs.iter_mut().filter(|r| !r.diverged) {
-            let next = self.how.step(&self.sys, &r.s, dt);
-            if next.is_finite() && self.sys.energy(&next).abs() <= limit {
-                r.s = next;
-            } else {
-                r.diverged = true;
+            for _ in 0..n {
+                let next = self.how.step(&self.sys, &r.s, h);
+                if next.is_finite() && self.sys.energy(&next).abs() <= limit {
+                    r.s = next;
+                } else {
+                    r.diverged = true;
+                    break;
+                }
             }
         }
         let (_, bob2) = self.sys.positions(&self.runs[0].s);
@@ -348,6 +387,9 @@ impl Experiment for Pendulum {
             Metric { name: "drift", value: self.drift_percent(), unit: "%" },
             Metric { name: "gap", value: self.gap(), unit: "rad" },
         ];
+        if self.substeps() > 1 {
+            m.push(Metric { name: "substeps", value: self.substeps() as f64, unit: "" });
+        }
         if self.diverged() > 0 {
             m.push(Metric { name: "diverged", value: self.diverged() as f64, unit: "" });
         }

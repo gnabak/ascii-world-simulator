@@ -2,7 +2,7 @@
 //! Double pendulum / Acceptance"), run through the experiment itself.
 //! Protected by `contracts.lock`.
 
-use super::physics::System;
+use super::physics::{Integrator, State, System};
 use super::{META, PARAMS, Pendulum};
 use crate::check::{Check, CheckResult, ensure};
 use ascii_core::{Experiment, ParamValue, ParamValues};
@@ -11,6 +11,10 @@ use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_pe
 pub static CHECKS: &[Check] = &[
     Check { name: "at the default constants, 2° swings match the linear normal modes within 1%", run: normal_modes },
     Check { name: "with RK4 and no damping, energy drifts under 0.1% over 60 s from 120°/120°", run: rk4_drift },
+    Check {
+        name: "at every slider corner with g = 20, RK4 drifts under 0.1% over 20 s from near-upright starts; the defaults take one step per tick",
+        run: corners,
+    },
     Check { name: "explicit Euler gains energy over 60 s from 120°/120°", run: euler_gains },
     Check {
         name: "symplectic Euler and Verlet keep energy within 5% and 0.5% with no trend over 60 s, and are not RK4",
@@ -85,7 +89,48 @@ fn rk4_drift() -> CheckResult {
     let e0 = e.energy();
     let worst = energies(&mut e, 60.0).iter().map(|x| (x / e0 - 1.0).abs()).fold(0.0, f64::max);
     ensure(worst < 0.001, || format!("RK4 energy drift reached {:.4}%", worst * 100.0))?;
-    ensure((e.drift_percent()).abs() < 0.1, || format!("drift metric says {:.4}%", e.drift_percent()))
+    let want = (e.energy() / e0 - 1.0) * 100.0;
+    ensure((e.drift_percent() - want).abs() < 1e-9, || {
+        format!("drift metric {} % vs (E/E0 − 1)·100 = {want} %", e.drift_percent())
+    })?;
+    ensure(e.drift_percent().abs() < 0.1, || format!("drift metric says {:.4}%", e.drift_percent()))
+}
+
+/// The slider ranges' stiff corners need substeps (see `Pendulum::substeps`);
+/// the defaults must not, so the spec's numbers stay measured at 1/240 s.
+fn corners() -> CheckResult {
+    ensure(pendulum(&[]).substeps() == 1, || format!("defaults take {} substeps", pendulum(&[]).substeps()))?;
+    for m1 in [0.5, 3.0] {
+        for m2 in [0.5, 3.0] {
+            for l1 in [0.5, 2.0] {
+                for l2 in [0.5, 2.0] {
+                    for (a1, a2) in [(-179.0, -179.0), (180.0, 0.0)] {
+                        let f = ParamValue::Float;
+                        let mut e = pendulum(&[
+                            ("m1", f(m1)),
+                            ("m2", f(m2)),
+                            ("l1", f(l1)),
+                            ("l2", f(l2)),
+                            ("g", f(20.0)),
+                            ("a1", f(a1)),
+                            ("a2", f(a2)),
+                            ("ghosts", ParamValue::Int(0)),
+                        ]);
+                        let e0 = e.energy();
+                        let worst = energies(&mut e, 20.0).iter().map(|x| (x / e0 - 1.0).abs()).fold(0.0, f64::max);
+                        ensure(worst < 0.001, || {
+                            format!(
+                                "m1 {m1} m2 {m2} l1 {l1} l2 {l2} from {a1}°/{a2}°: RK4 drift {:.4}% with {} substeps",
+                                worst * 100.0,
+                                e.substeps()
+                            )
+                        })?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn euler_gains() -> CheckResult {
@@ -97,7 +142,9 @@ fn euler_gains() -> CheckResult {
     ensure(last > first && last / e0 - 1.0 > 0.05, || {
         format!("first 6 s {first:.3} J, last 6 s {last:.3} J, start {e0:.3} J")
     })?;
-    ensure(e.drift_percent() > 5.0, || format!("drift metric says {:.2}%", e.drift_percent()))
+    ensure(e.drift_percent() > 5.0, || format!("drift metric says {:.2}%", e.drift_percent()))?;
+    // At the real timestep nothing blows up, so nothing may freeze.
+    ensure(e.diverged() == 0, || format!("{} runs froze without blowing up", e.diverged()))
 }
 
 /// Measured in PR #12: symplectic Euler peaks near 3%, Verlet near 0.14%.
@@ -126,22 +173,40 @@ fn damping_drains() -> CheckResult {
 }
 
 fn ghosts_diverge() -> CheckResult {
-    // Ghost k starts k·offset from the main run, for the offset chosen.
+    // Ghost k starts with the upper angle k·offset larger, the lower angle
+    // equal, for the offset chosen.
     for (i, offset) in [1e-12, 1e-9, 1e-6, 1e-3].into_iter().enumerate() {
         let e = pendulum(&[("nudge", ParamValue::Choice(i)), ("ghosts", ParamValue::Int(3))]);
+        let main = e.main();
+        for (k, g) in e.runs().enumerate() {
+            let want = State::at_rest(main.theta1 + k as f64 * offset, main.theta2);
+            ensure(g == want, || format!("offset {offset:e}: ghost {k} starts at {g:?}, not {want:?}"))?;
+        }
         ensure((e.gap() / (3.0 * offset) - 1.0).abs() < 1e-3, || {
             format!("offset {offset:e}: ghosts start {:e} rad apart", e.gap())
         })?;
     }
     let mut e = pendulum(&[]);
     ensure(e.ghost_count() > 0, || "ghosts are off by default".into())?;
-    for t in 0..(20.0 / META.dt) as usize {
+    // The metric is the largest wrapped gap over both angles, every tick.
+    let wrap = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d)
+    };
+    let mut apart = None;
+    for t in 1..=(20.0 / META.dt) as usize {
         e.step(META.dt);
-        if e.gap() > 0.5 {
-            return ensure(t > 0, || "ghosts start apart".into());
+        let main = e.main();
+        let want =
+            e.runs().skip(1).map(|g| wrap(g.theta1, main.theta1).max(wrap(g.theta2, main.theta2))).fold(0.0, f64::max);
+        ensure(e.gap() == want, || {
+            format!("tick {t}: gap metric {} rad, largest gap over both angles {want} rad", e.gap())
+        })?;
+        if apart.is_none() && e.gap() > 0.5 {
+            apart = Some(t);
         }
     }
-    Err(format!("largest gap after 20 s: {:.3e} rad", e.gap()))
+    ensure(apart.is_some(), || format!("largest gap after 20 s: {:.3e} rad", e.gap()))
 }
 
 fn blow_up_freezes() -> CheckResult {
@@ -158,9 +223,9 @@ fn blow_up_freezes() -> CheckResult {
     e.step(0.2);
     ensure(e.state().iter().map(|v| v.to_bits()).eq(frozen), || "a frozen run moved".into())?;
     ensure(e.metrics().iter().any(|m| m.name == "diverged" && m.value >= 1.0), || "blow-up not reported".into())?;
-    let mut again = pendulum(&[method("euler")]);
-    again.reset(&ParamValues::defaults(PARAMS), 0);
-    ensure(again.diverged() == 0, || "reset did not clear the blow-up".into())
+    e.reset(&ParamValues::defaults(PARAMS), 0);
+    ensure(e.diverged() == 0 && e.state().iter().all(|v| v.is_finite()), || "reset did not clear the blow-up".into())?;
+    ensure(e.metrics().iter().all(|m| m.name != "diverged"), || "the HUD still reports a blow-up after reset".into())
 }
 
 fn live_change() -> CheckResult {
@@ -182,6 +247,23 @@ fn live_change() -> CheckResult {
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
         ensure(s.theta1 == b.0 && s.theta2 == b.1, || format!("run {i}: angles changed"))?;
         ensure(close(w[0], b.2[0]) && close(w[1], b.2[1]), || format!("run {i}: ω {w:?} was {:?}", b.2))?;
+    }
+    // The integrator and damping also change live: same angles and momenta
+    // (the constants that set p did not change), then the new scheme steps.
+    let mut e = pendulum(&[]);
+    for _ in 0..500 {
+        e.step(META.dt);
+    }
+    let before: Vec<State> = e.runs().collect();
+    e.set_param("method", method("euler").1).map_err(|err| format!("method: {err}"))?;
+    e.set_param("d", ParamValue::Float(0.1)).map_err(|err| format!("d: {err}"))?;
+    ensure(e.runs().eq(before.iter().copied()), || "switching method or damping moved the runs".into())?;
+    let sys = e.system();
+    ensure(sys.damping == 0.1, || format!("damping not applied: {}", sys.damping))?;
+    e.step(META.dt);
+    for (i, (got, s)) in e.runs().zip(before).enumerate() {
+        let want = Integrator::Euler.step(&sys, &s, META.dt);
+        ensure(got == want, || format!("run {i}: the next step is not explicit Euler with damping 0.1"))?;
     }
     ensure(e.set_param("m1", ParamValue::Float(99.0)).is_err(), || "out-of-range mass accepted".into())
 }
