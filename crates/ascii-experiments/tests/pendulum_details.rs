@@ -96,9 +96,10 @@ fn changing_a_rod_length_clears_the_trail_and_other_constants_do_not() {
     }
     let full = e.trail_len();
     assert!(full > 0);
-    e.set_param("g", ParamValue::Float(5.0)).unwrap();
-    e.set_param("m2", ParamValue::Float(2.0)).unwrap();
-    assert_eq!(e.trail_len(), full, "g or a mass cleared the trail");
+    for (key, v) in [("g", 5.0), ("m1", 2.0), ("m2", 2.0)] {
+        e.set_param(key, ParamValue::Float(v)).unwrap();
+        assert_eq!(e.trail_len(), full, "{key} cleared the trail");
+    }
     for key in ["l1", "l2"] {
         for _ in 0..10 {
             e.step(META.dt);
@@ -108,15 +109,46 @@ fn changing_a_rod_length_clears_the_trail_and_other_constants_do_not() {
     }
 }
 
+/// g, damping and the integrator do not enter the mass matrix, so changing
+/// them live must keep every angle and momentum bit for bit.
 #[test]
-fn a_live_change_of_gravity_keeps_the_momenta_exactly() {
-    let mut e = pendulum(&[]);
-    for _ in 0..500 {
-        e.step(META.dt);
+fn live_changes_of_gravity_damping_or_integrator_keep_the_momenta_exactly() {
+    for (key, value) in
+        [("g", ParamValue::Float(3.0)), ("d", ParamValue::Float(0.2)), ("method", ParamValue::Choice(2))]
+    {
+        let mut e = pendulum(&[]);
+        for _ in 0..500 {
+            e.step(META.dt);
+        }
+        let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
+        let before: Vec<_> = e.runs().map(bits).collect();
+        e.set_param(key, value).unwrap();
+        let after: Vec<_> = e.runs().map(bits).collect();
+        assert_eq!(before, after, "{key}");
     }
-    let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
-    let before: Vec<_> = e.runs().map(bits).collect();
-    e.set_param("g", ParamValue::Float(3.0)).unwrap();
-    let after: Vec<_> = e.runs().map(bits).collect();
-    assert_eq!(before, after);
+}
+
+/// Over the experiment's slider ranges both modes are real oscillations:
+/// finite, positive frequencies with finite shapes, slow mode first. (Not a
+/// contract on `normal_modes`, since extreme valid inputs, such as tiny
+/// masses or gravity, break any simple promise there.)
+#[test]
+fn normal_modes_are_sane_over_the_slider_ranges() {
+    for m1 in [0.5, 1.0, 3.0] {
+        for m2 in [0.5, 1.0, 3.0] {
+            for l1 in [0.5, 1.0, 2.0] {
+                for l2 in [0.5, 1.0, 2.0] {
+                    for g in [0.01, 1.0, 9.81, 20.0] {
+                        let sys = System { m1, m2, l1, l2, g, damping: 0.0 };
+                        let [(w0, r0), (w1, r1)] = sys.normal_modes();
+                        let ok = [w0, w1].iter().all(|w| w.is_finite() && *w > 0.0)
+                            && r0.is_finite()
+                            && r1.is_finite()
+                            && w0 <= w1;
+                        assert!(ok, "{sys:?}: modes ({w0}, {r0}), ({w1}, {r1})");
+                    }
+                }
+            }
+        }
+    }
 }

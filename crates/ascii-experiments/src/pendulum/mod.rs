@@ -169,9 +169,7 @@ fn system_from(p: &ParamValues) -> System {
 impl Pendulum {
     /// A pendulum at the default parameters, for the registry.
     pub fn boxed() -> Box<dyn Experiment> {
-        let mut e = Pendulum::empty();
-        e.reset(&ParamValues::defaults(PARAMS), 0);
-        Box::new(e)
+        Box::new(Pendulum::new(&ParamValues::defaults(PARAMS)))
     }
 
     /// A pendulum reset to `params`.

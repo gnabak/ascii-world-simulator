@@ -11,7 +11,7 @@
 //! `implicit_split`); that is rare and slightly weakens the long-time bound
 //! on the steps that split.
 
-use ascii_contracts::{ensures, requires};
+use ascii_contracts::requires;
 use ascii_core::math::{cos, sin};
 
 /// Physical constants of one pendulum. Damping is a drag −damping·ωᵢ on each
@@ -266,7 +266,6 @@ impl System {
     /// The two small-angle normal modes as (ω in rad/s, θ2/θ1 shape), slow
     /// mode first: solutions of det(K − ω²·M(0)) = 0.
     #[requires(self.is_valid() && self.g > 0.0)]
-    #[ensures(|m: &[(f64, f64); 2]| m.iter().all(|(w, r)| w.is_finite() && *w > 0.0 && r.is_finite()) && m[0].0 <= m[1].0)]
     pub fn normal_modes(&self) -> [(f64, f64); 2] {
         let (a, b, c) = self.abc();
         let (k1, k2) = ((self.m1 + self.m2) * self.g * self.l1, self.m2 * self.g * self.l2);
