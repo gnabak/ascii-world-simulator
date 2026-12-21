@@ -96,8 +96,14 @@ fn changing_a_rod_length_clears_the_trail_and_other_constants_do_not() {
     }
     let full = e.trail_len();
     assert!(full > 0);
-    for (key, v) in [("g", 5.0), ("m1", 2.0), ("m2", 2.0)] {
-        e.set_param(key, ParamValue::Float(v)).unwrap();
+    for (key, v) in [
+        ("g", ParamValue::Float(5.0)),
+        ("m1", ParamValue::Float(2.0)),
+        ("m2", ParamValue::Float(2.0)),
+        ("d", ParamValue::Float(0.2)),
+        ("method", ParamValue::Choice(2)),
+    ] {
+        e.set_param(key, v).unwrap();
         assert_eq!(e.trail_len(), full, "{key} cleared the trail");
     }
     for key in ["l1", "l2"] {
@@ -110,25 +116,29 @@ fn changing_a_rod_length_clears_the_trail_and_other_constants_do_not() {
 }
 
 /// g, damping and the integrator do not enter the mass matrix, so changing
-/// them live must keep every angle and momentum bit for bit.
+/// them live must keep every angle and momentum bit for bit. Checked after
+/// every tick, toggling between two values, since at some states a
+/// recomputation of the momenta happens to round-trip to the same bits.
 #[test]
 fn live_changes_of_gravity_damping_or_integrator_keep_the_momenta_exactly() {
-    for (key, value) in
-        [("g", ParamValue::Float(3.0)), ("d", ParamValue::Float(0.2)), ("method", ParamValue::Choice(2))]
+    let floats = |a, b| [ParamValue::Float(a), ParamValue::Float(b)];
+    for (key, values) in
+        [("g", floats(3.0, 9.81)), ("d", floats(0.2, 0.0)), ("method", [ParamValue::Choice(2), ParamValue::Choice(0)])]
     {
         let mut e = pendulum(&[]);
-        for _ in 0..500 {
-            e.step(META.dt);
-        }
         let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
-        let before: Vec<_> = e.runs().map(bits).collect();
-        e.set_param(key, value).unwrap();
-        let after: Vec<_> = e.runs().map(bits).collect();
-        assert_eq!(before, after, "{key}");
+        for tick in 0..300 {
+            e.step(META.dt);
+            let before: Vec<_> = e.runs().map(bits).collect();
+            e.set_param(key, values[tick % 2]).unwrap();
+            let after: Vec<_> = e.runs().map(bits).collect();
+            assert_eq!(before, after, "{key} at tick {tick}");
+        }
     }
 }
 
-/// Over the experiment's slider ranges both modes are real oscillations:
+/// Over the experiment's slider ranges (g from 0.01, since `normal_modes`
+/// needs g > 0) both modes are real oscillations:
 /// finite, positive frequencies with finite shapes, slow mode first. (Not a
 /// contract on `normal_modes`, since extreme valid inputs, such as tiny
 /// masses or gravity, break any simple promise there.)
