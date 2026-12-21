@@ -238,14 +238,13 @@ fn a_failed_implicit_step_is_split_in_half() {
         let mut split = 0;
         for _ in 0..(60.0 / DT) as usize {
             let next = how.step(&sys, &s, DT);
-            if how.try_step(&sys, &s, DT).is_none() {
-                if let Some(mid) = how.try_step(&sys, &s, DT / 2.0) {
-                    if let Some(two) = how.try_step(&sys, &mid, DT / 2.0) {
-                        let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
-                        assert_eq!(bits(next), bits(two), "{how:?}: a failed step is not two half steps");
-                        split += 1;
-                    }
-                }
+            if how.try_step(&sys, &s, DT).is_none()
+                && let Some(mid) = how.try_step(&sys, &s, DT / 2.0)
+                && let Some(two) = how.try_step(&sys, &mid, DT / 2.0)
+            {
+                let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
+                assert_eq!(bits(next), bits(two), "{how:?}: a failed step is not two half steps");
+                split += 1;
             }
             s = next;
         }
