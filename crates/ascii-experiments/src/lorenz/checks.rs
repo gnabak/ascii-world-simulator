@@ -190,6 +190,8 @@ fn start_and_hud() -> CheckResult {
     ensure(get("x") == Some(x) && get("y") == Some(y) && get("z") == Some(z), || format!("HUD position {m:?}"))?;
     ensure(get("t") == Some(e.time()), || format!("HUD time {:?} vs {}", get("t"), e.time()))?;
     ensure(get("sep") == Some(e.separation_log10()), || format!("HUD sep {:?}", get("sep")))?;
+    let one = lorenz(&[("ghosts", ParamValue::Int(1))]);
+    ensure(one.metrics().iter().any(|q| q.name == "sep"), || "sep hidden with one ghost".into())?;
     let none = lorenz(&[("ghosts", ParamValue::Int(0))]);
     ensure(none.metrics().iter().all(|q| q.name != "sep"), || "sep shown without ghosts".into())
 }
@@ -289,24 +291,42 @@ fn display_does_its_job() -> CheckResult {
     ensure(colours(0) != colours(1), || "colouring by z and by speed draw the same".into())
 }
 
+/// At ρ = 50 the attractor (|y| up to ~50, z up to ~86) is far bigger than
+/// the default view. Zoomed out, every run must stay inside the view in both
+/// projections, nothing may freeze (a frozen point would trivially fit), and
+/// the attractor must still fill a good part of the view (so a zoom that
+/// shrinks it to a dot fails). Measured: v spans 39–43, |u| reaches 24–30.
 fn fits_at_high_rho() -> CheckResult {
     let w = META.world;
-    for beta in [8.0 / 3.0, 5.0] {
-        let mut e = lorenz(&[
-            ("rho", f(50.0)),
-            ("beta", f(beta)),
-            ("rot", f(1.0)),
-            ("timescale", f(2.0)),
-            ("ghosts", ParamValue::Int(0)),
-        ]);
-        while e.time() < 120.0 {
-            e.step(META.dt);
-            if e.time() < 20.0 {
-                continue;
+    for proj in [0, 1] {
+        for beta in [8.0 / 3.0, 5.0] {
+            let mut e = lorenz(&[
+                ("rho", f(50.0)),
+                ("beta", f(beta)),
+                ("rot", f(1.0)),
+                ("timescale", f(2.0)),
+                ("proj", ParamValue::Choice(proj)),
+                ("ghosts", ParamValue::Int(0)),
+            ]);
+            let (mut v_lo, mut v_hi, mut u_max) = (f64::MAX, f64::MIN, 0.0f64);
+            while e.time() < 120.0 {
+                e.step(META.dt);
+                if e.time() < 20.0 {
+                    continue;
+                }
+                ensure(e.metrics().iter().all(|m| m.name != "diverged"), || {
+                    format!("proj {proj}, β {beta:.3}: a run froze at t {:.2}", e.time())
+                })?;
+                let (u, v) = e.project(e.main());
+                ensure((w.x_min..=w.x_max).contains(&u) && (w.y_min..=w.y_max).contains(&v), || {
+                    format!("proj {proj}, β {beta:.3}: {:?} projects to ({u:.2}, {v:.2}), off screen", e.main())
+                })?;
+                v_lo = v_lo.min(v);
+                v_hi = v_hi.max(v);
+                u_max = u_max.max(u.abs());
             }
-            let (u, v) = e.project(e.main());
-            ensure((w.x_min..=w.x_max).contains(&u) && (w.y_min..=w.y_max).contains(&v), || {
-                format!("ρ 50, β {beta:.3}: {:?} projects to ({u:.2}, {v:.2}), off screen", e.main())
+            ensure(v_hi - v_lo >= 30.0 && u_max >= 15.0, || {
+                format!("proj {proj}, β {beta:.3}: drawn only {:.1} tall and ±{u_max:.1} wide", v_hi - v_lo)
             })?;
         }
     }
