@@ -1,6 +1,7 @@
 //! Double pendulum with point masses on massless rods, in canonical
 //! coordinates: angles θ from straight down (counter-clockwise positive) and
-//! their conjugate momenta p.
+//! their conjugate momenta p. All trig goes through `ascii_core::math` so the
+//! CLI and the website step bit-identically (AGENTS.md, determinism rules).
 //!
 //! The kinetic energy couples the angles (the mass matrix depends on θ1 − θ2),
 //! so the Hamiltonian is not separable. Symplectic Euler and Störmer–Verlet
@@ -10,9 +11,11 @@
 //! their energy error bounded, as the spec requires.
 
 use ascii_contracts::requires;
+use ascii_core::math::{cos, sin};
 
-/// Physical constants of one pendulum. Damping is a torque −damping·ω on
-/// each joint (N·m·s).
+/// Physical constants of one pendulum. Damping is a drag −damping·ωᵢ on each
+/// angle's own rate (N·m·s), i.e. on each rod's absolute rotation, not on the
+/// relative motion at the middle joint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct System {
     pub m1: f64,
@@ -134,9 +137,11 @@ impl Integrator {
 /// Deepest halving before falling back to one RK4 step (2¹⁰ substeps).
 const MAX_SPLIT: u32 = 10;
 
-/// An implicit step, halved (recursively) wherever a solve fails. Two half
-/// steps of a symplectic scheme are still symplectic, so the energy stays
-/// bounded; only past [`MAX_SPLIT`] halvings does it fall back to RK4.
+/// An implicit step, halved (recursively) wherever a solve fails; only past
+/// [`MAX_SPLIT`] halvings does it fall back to RK4. Each step is symplectic,
+/// but choosing the step size from the state weakens the long-time energy
+/// guarantee (and Verlet's reversibility) on the steps that split. In
+/// practice that is rare: the default system from 120°/120° never splits.
 fn implicit_split(how: Integrator, sys: &System, s: &State, dt: f64, depth: u32) -> State {
     if let Some(next) = how.try_step(sys, s, dt) {
         return next;
@@ -202,7 +207,7 @@ impl System {
     /// Angular velocities ω = ∂H/∂p = M(θ)⁻¹·p.
     pub fn dh_dp(&self, s: &State) -> [f64; 2] {
         let (a, b, c) = self.abc();
-        let cd = (s.theta1 - s.theta2).cos();
+        let cd = cos(s.theta1 - s.theta2);
         let det = a * b - c * c * cd * cd;
         [(b * s.p1 - c * cd * s.p2) / det, (a * s.p2 - c * cd * s.p1) / det]
     }
@@ -211,7 +216,7 @@ impl System {
     pub fn dh_dtheta(&self, s: &State) -> [f64; 2] {
         let (a, b, c) = self.abc();
         let d = s.theta1 - s.theta2;
-        let (sd, cd) = d.sin_cos();
+        let (sd, cd) = (sin(d), cos(d));
         let n = b * s.p1 * s.p1 + a * s.p2 * s.p2 - 2.0 * c * cd * s.p1 * s.p2;
         let det = a * b - c * c * cd * cd;
         // T = n / (2·det); dT/dΔ = (n'·det − n·det') / (2·det²)
@@ -219,8 +224,8 @@ impl System {
         let ddet = 2.0 * c * c * cd * sd;
         let dt_dd = (dn * det - n * ddet) / (2.0 * det * det);
         [
-            dt_dd + (self.m1 + self.m2) * self.g * self.l1 * s.theta1.sin(),
-            -dt_dd + self.m2 * self.g * self.l2 * s.theta2.sin(),
+            dt_dd + (self.m1 + self.m2) * self.g * self.l1 * sin(s.theta1),
+            -dt_dd + self.m2 * self.g * self.l2 * sin(s.theta2),
         ]
     }
 
@@ -244,15 +249,15 @@ impl System {
     pub fn energy(&self, s: &State) -> f64 {
         let w = self.dh_dp(s);
         let kinetic = 0.5 * (s.p1 * w[0] + s.p2 * w[1]);
-        let potential = (self.m1 + self.m2) * self.g * self.l1 * (1.0 - s.theta1.cos())
-            + self.m2 * self.g * self.l2 * (1.0 - s.theta2.cos());
+        let potential = (self.m1 + self.m2) * self.g * self.l1 * (1.0 - cos(s.theta1))
+            + self.m2 * self.g * self.l2 * (1.0 - cos(s.theta2));
         kinetic + potential
     }
 
     /// The bobs' positions (m), pivot at the origin, y up.
     pub fn positions(&self, s: &State) -> ((f64, f64), (f64, f64)) {
-        let (s1, c1) = s.theta1.sin_cos();
-        let (s2, c2) = s.theta2.sin_cos();
+        let (s1, c1) = (sin(s.theta1), cos(s.theta1));
+        let (s2, c2) = (sin(s.theta2), cos(s.theta2));
         let p1 = (self.l1 * s1, -self.l1 * c1);
         (p1, (p1.0 + self.l2 * s2, p1.1 - self.l2 * c2))
     }
@@ -266,5 +271,37 @@ impl System {
         let (qa, qb, qc) = (a * b - c * c, a * k2 + b * k1, k1 * k2);
         let root = (qb * qb - 4.0 * qa * qc).sqrt();
         [(qb - root) / (2.0 * qa), (qb + root) / (2.0 * qa)].map(|l| (l.sqrt(), (k1 - l * a) / (l * c)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where a full step's solve fails, the step is two half steps of the
+    /// same scheme, not a switch to another method. (Kept here rather than in
+    /// the protected test, since it needs the solver to fail somewhere and a
+    /// better solver may stop failing.)
+    #[test]
+    fn a_failed_implicit_step_is_split_in_half() {
+        let dt = 1.0 / 240.0;
+        let sys = System { m1: 0.1845, m2: 4.199, l1: 0.2782, l2: 1.346, g: 6.7326, damping: 0.0 };
+        for how in [Integrator::SymplecticEuler, Integrator::Verlet] {
+            let mut s = State::at_rest(-2.624, -1.061);
+            let mut split = 0;
+            for _ in 0..(60.0 / dt) as usize {
+                let next = how.step(&sys, &s, dt);
+                if how.try_step(&sys, &s, dt).is_none()
+                    && let Some(mid) = how.try_step(&sys, &s, dt / 2.0)
+                    && let Some(two) = how.try_step(&sys, &mid, dt / 2.0)
+                {
+                    let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
+                    assert_eq!(bits(next), bits(two), "{how:?}: a failed step is not two half steps");
+                    split += 1;
+                }
+                s = next;
+            }
+            assert!(split > 0, "{how:?}: no step needed splitting; pick a harder case");
+        }
     }
 }

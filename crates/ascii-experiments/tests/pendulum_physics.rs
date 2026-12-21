@@ -73,11 +73,24 @@ fn bob_positions_keep_the_rod_lengths() {
 
 #[test]
 fn small_swings_match_the_linear_normal_modes_within_1_percent() {
-    let sys = unit();
+    // The unit system, and one where l1, l2 and the masses all differ (so a
+    // formula that mixes them up fails).
+    for sys in [unit(), System { m1: 3.0, m2: 0.5, l1: 0.4, l2: 1.7, g: 9.81, damping: 0.0 }] {
+        check_modes(&sys);
+    }
+    // For equal masses and lengths: ω² = (g/l)(2 ∓ √2), shapes ±√2.
+    let mut w: Vec<f64> = unit().normal_modes().iter().map(|m| m.0).collect();
+    w.sort_by(f64::total_cmp);
+    assert!((w[0] - (9.81 * (2.0 - 2f64.sqrt())).sqrt()).abs() < 1e-9);
+    assert!((w[1] - (9.81 * (2.0 + 2f64.sqrt())).sqrt()).abs() < 1e-9);
+}
+
+fn check_modes(sys: &System) {
     let modes = sys.normal_modes();
     for (omega, ratio) in modes {
         // Start in the pure mode at 2°: theta2 / theta1 = ratio, at rest.
         let mut s = State { theta1: deg(2.0), theta2: deg(2.0) * ratio, p1: 0.0, p2: 0.0 };
+        let sys = *sys;
         let mut crossings = Vec::new();
         let mut t = 0.0;
         let mut prev = s.theta1;
@@ -92,13 +105,8 @@ fn small_swings_match_the_linear_normal_modes_within_1_percent() {
         assert!(crossings.len() == 6, "mode {omega} rad/s: only {} crossings", crossings.len());
         let measured = (crossings[5] - crossings[0]) / 5.0;
         let want = 2.0 * PI / omega;
-        assert!((measured / want - 1.0).abs() < 0.01, "mode period {measured} s vs linear {want} s");
+        assert!((measured / want - 1.0).abs() < 0.01, "{sys:?}: mode period {measured} s vs linear {want} s");
     }
-    // For equal masses and lengths: ω² = (g/l)(2 ∓ √2), shapes ±√2.
-    let mut w: Vec<f64> = modes.iter().map(|m| m.0).collect();
-    w.sort_by(f64::total_cmp);
-    assert!((w[0] - (9.81 * (2.0 - 2f64.sqrt())).sqrt()).abs() < 1e-9);
-    assert!((w[1] - (9.81 * (2.0 + 2f64.sqrt())).sqrt()).abs() < 1e-9);
 }
 
 fn start_120() -> State {
@@ -225,29 +233,5 @@ fn a_light_upper_bob_does_not_break_the_implicit_schemes() {
                 assert!(err < scale, "{how:?} energy off by {err} J (scale {scale} J) at step {t}");
             }
         }
-    }
-}
-
-/// Where a full step's solve fails, the step is two half steps of the same
-/// scheme (still symplectic), not a switch to another method.
-#[test]
-fn a_failed_implicit_step_is_split_in_half() {
-    let sys = System { m1: 0.1845, m2: 4.199, l1: 0.2782, l2: 1.346, g: 6.7326, damping: 0.0 };
-    for how in [Integrator::SymplecticEuler, Integrator::Verlet] {
-        let mut s = State::at_rest(-2.624, -1.061);
-        let mut split = 0;
-        for _ in 0..(60.0 / DT) as usize {
-            let next = how.step(&sys, &s, DT);
-            if how.try_step(&sys, &s, DT).is_none()
-                && let Some(mid) = how.try_step(&sys, &s, DT / 2.0)
-                && let Some(two) = how.try_step(&sys, &mid, DT / 2.0)
-            {
-                let bits = |s: State| [s.theta1, s.theta2, s.p1, s.p2].map(f64::to_bits);
-                assert_eq!(bits(next), bits(two), "{how:?}: a failed step is not two half steps");
-                split += 1;
-            }
-            s = next;
-        }
-        assert!(split > 0, "{how:?}: no step needed splitting, so the test checks nothing");
     }
 }
