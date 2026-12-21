@@ -46,14 +46,14 @@ fn runner() -> Runner {
     Runner::new(Box::new(Counter(0)), ParamValues::defaults(META.params), 0)
 }
 
-const DT: f64 = 1.0 / 240.0;
+const DT: f64 = META.dt;
 
 /// The floor tolerance only absorbs rounding (about 1e-9 of a tick): a frame
-/// short of a whole tick by 1e-4 or 1e-7 of one runs nothing and keeps all
-/// of its time.
+/// short of a whole tick by 1e-4, 1e-7 or 1e-8 of one runs nothing and keeps
+/// all of its time.
 #[test]
 fn a_frame_just_short_of_a_tick_runs_nothing_and_keeps_its_time() {
-    for short in [1e-4, 1e-7] {
+    for short in [1e-4, 1e-7, 1e-8] {
         let mut r = runner();
         let f = DT * (1.0 - short);
         assert_eq!(r.advance(f), 0, "short by {short} of a tick");
@@ -62,10 +62,11 @@ fn a_frame_just_short_of_a_tick_runs_nothing_and_keeps_its_time() {
 }
 
 /// Frames that add up to a whole tick in exact arithmetic pay for it in
-/// floating point, by the tolerance.
+/// floating point. Three thirds of a tick add up exactly; 11 or 49 parts fall
+/// just short in floating point and are paid by the tolerance.
 #[test]
 fn frames_adding_up_to_a_tick_pay_for_it() {
-    for parts in [3, 10, 49] {
+    for parts in [3, 11, 49] {
         let mut r = runner();
         let ran: u32 = (0..parts).map(|_| r.advance(DT / parts as f64)).sum();
         assert_eq!(ran, 1, "{parts} frames of 1/{parts} tick");

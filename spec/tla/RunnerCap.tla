@@ -15,7 +15,7 @@ CapDropsBacklog ==
             (Frame(f) /\ ~paused) =>
                 LET owed == (acc + f * speed) \div D
                 IN IF owed >= MaxTicks
-                      THEN lastRun' = MaxTicks /\ acc' = 0
-                      ELSE lastRun' = owed
+                      THEN tick' = tick + MaxTicks /\ lastRun' = MaxTicks /\ acc' = 0
+                      ELSE tick' = tick + owed /\ lastRun' = owed
       ]_vars
 =============================================================================
