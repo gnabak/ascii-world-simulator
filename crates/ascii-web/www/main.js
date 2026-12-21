@@ -165,12 +165,8 @@ async function main() {
 
   window.addEventListener("keydown", (e) => {
     if (e.target.closest("input, select, textarea")) return;
-    // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone, and let a focused
-    // button handle its own Space and Enter.
+    // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // Only keyboard focus counts: a mouse click also focuses a button in
-    // most browsers, and Space after a click should still pause.
-    if (e.target.closest("button, a")?.matches(":focus-visible") && (e.key === " " || e.key === "Enter")) return;
     const modes = ["braille", "ramp", "half"];
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
