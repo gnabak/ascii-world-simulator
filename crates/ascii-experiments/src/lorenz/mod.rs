@@ -120,7 +120,8 @@ pub static META: ExperimentMeta = ExperimentMeta {
     world: WorldRect { x_min: -34.0, x_max: 34.0, y_min: -30.0, y_max: 30.0 },
 };
 
-const HEAD: Rgb = Rgb::new(240, 240, 240);
+/// Colour of the main run's dot.
+pub const HEAD: Rgb = Rgb::new(240, 240, 240);
 pub(crate) const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 170, 255), Rgb::new(230, 120, 200), Rgb::new(120, 220, 170), Rgb::new(240, 220, 110)];
 
@@ -157,9 +158,14 @@ pub struct Lorenz {
 impl Lorenz {
     /// A Lorenz system at the default parameters, for the registry.
     pub fn boxed() -> Box<dyn Experiment> {
+        Box::new(Lorenz::new(&ParamValues::defaults(PARAMS)))
+    }
+
+    /// A Lorenz system with the given parameters, at the start.
+    pub fn new(params: &ParamValues) -> Lorenz {
         let mut e = Lorenz::empty();
-        e.reset(&ParamValues::defaults(PARAMS), 0);
-        Box::new(e)
+        e.reset(params, 0);
+        e
     }
 
     pub(crate) fn empty() -> Lorenz {

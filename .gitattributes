@@ -1,1 +1,2 @@
 contracts.lock text eol=lf
+crates/*/tests/golden/*.txt text eol=lf
