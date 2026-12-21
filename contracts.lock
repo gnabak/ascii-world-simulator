@@ -46,6 +46,9 @@ crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi && p . is_finite () && v . is_finite () && (0.0 ..= 1.0) . contains (& e)
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 1 . abs () <= v . abs ()
+crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
+crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::try_step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
+crates/ascii-experiments/src/pendulum/physics.rs :: System::normal_modes :: requires :: self . is_valid () && self . g > 0.0
 crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
@@ -121,6 +124,7 @@ ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-co
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
+7bf5e72dd9f8b05e2793b9d4886f7188fa5b5cda22128109247dde59b5934823 crates/ascii-experiments/tests/pendulum_physics.rs
 313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
 f494d6b0364fcf988b34afe82493129a53e5189a15b07d362c6f0e54d2e673f2 crates/ascii-web/tests/web_page.rs
 918299a08e46b8f5216275355e1e2b938252f7e52ab44520d34687015ac67bc0 crates/ascii-web/tests/web_spec.rs

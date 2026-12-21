@@ -7,6 +7,7 @@
 
 pub mod ball;
 pub mod check;
+pub mod pendulum;
 
 use ascii_core::{Experiment, ParamValues, Registration, Runner};
 pub use check::{Check, CheckResult};
