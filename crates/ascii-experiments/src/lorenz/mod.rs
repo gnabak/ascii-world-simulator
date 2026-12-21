@@ -112,9 +112,13 @@ pub static PARAMS: &[ParamSpec] = &[
 
 /// Drawn with z − 25 vertical and the rotated x/y horizontal.
 ///
-/// The width covers the attractor at every view angle in both projections.
-/// Measured over the whole parameter range: |u| ≤ 35.5 orthographic and
-/// ≤ 37.9 in perspective (σ 14–20, ρ 27–46, β near 5), −26.2 ≤ v ≤ 29.9.
+/// The width leaves room for the attractor at any view angle in both
+/// projections. The largest values found in parameter sweeps (the motion is
+/// chaotic, so these are not bounds): |u| about 35.7 orthographic and 38.3
+/// in perspective, v from about −26.2 to 30.4. So a rare perspective peak
+/// can pass the top edge by about 0.4 for a moment. Lowering σ, ρ or β
+/// mid-run can also leave the point or the old trail outside until it
+/// settles.
 pub static META: ExperimentMeta = ExperimentMeta {
     id: "lorenz",
     title: "Lorenz attractor",

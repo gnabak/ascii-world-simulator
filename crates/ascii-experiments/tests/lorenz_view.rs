@@ -1,17 +1,20 @@
-//! The whole Lorenz attractor fits the view (a follow-up from the PR #16
-//! review: perspective used to run past the sides for σ 14–20, ρ 28–44).
+//! Guards against the Lorenz attractor running past the sides of its view
+//! again (a follow-up from the PR #16 review: with x limited to ±34, both
+//! projections could overflow at high σ). It checks sampled settings, times
+//! and view angles; it does not prove that every run always fits. A rare
+//! perspective peak between the samples can pass the top by about 0.4.
 //! Protected by `contracts.lock`.
 
 use ascii_core::{Experiment, ParamValue, ParamValues};
 use ascii_experiments::lorenz::{Lorenz, META, PARAMS};
 
-/// Over the region where the attractor is widest on screen, every run
-/// projects inside the view from every side. The view angle is covered by
-/// turning each point about the vertical axis in 15° steps, so the result
-/// does not depend on where the rotation happens to be when a run is at its
-/// widest.
+/// Over a grid of settings around where the attractor is widest on screen,
+/// the main run and the ghosts, sampled every 10 ticks for 100 time units,
+/// project inside the view. Each point is also turned about the vertical
+/// axis in 15° steps, so the result does not hang on where the rotation
+/// happens to be when a run is at its widest.
 #[test]
-fn every_run_stays_in_view_from_every_angle() {
+fn sampled_runs_stay_in_view_from_24_angles() {
     let f = ParamValue::Float;
     let w = META.world;
     let turns: Vec<(f64, f64)> = (0..24).map(|i| (i as f64 * 15.0).to_radians().sin_cos()).collect();
