@@ -111,13 +111,17 @@ pub static PARAMS: &[ParamSpec] = &[
 ];
 
 /// Drawn with z − 25 vertical and the rotated x/y horizontal.
+///
+/// The width covers the attractor at every view angle in both projections.
+/// Measured over the whole parameter range: |u| ≤ 35.5 orthographic and
+/// ≤ 37.9 in perspective (σ 14–20, ρ 27–46, β near 5), −26.2 ≤ v ≤ 29.9.
 pub static META: ExperimentMeta = ExperimentMeta {
     id: "lorenz",
     title: "Lorenz attractor",
     blurb: "Three equations, two wings: ghosts a hundred-millionth apart end up on opposite sides.",
     params: PARAMS,
     dt: 1.0 / 240.0,
-    world: WorldRect { x_min: -34.0, x_max: 34.0, y_min: -30.0, y_max: 30.0 },
+    world: WorldRect { x_min: -40.0, x_max: 40.0, y_min: -30.0, y_max: 30.0 },
 };
 
 /// Colour of the main run's dot.
