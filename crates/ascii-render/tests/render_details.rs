@@ -86,6 +86,8 @@ fn a_lines_end_columns_are_rounded() {
     assert_eq!(lit(8.0, 2.0), (2..=8).collect::<Vec<_>>(), "reversed");
     assert_eq!(lit(2.5, 7.5), (2..=7).collect::<Vec<_>>(), "centre to centre");
     assert_eq!(lit(5.1, 5.3), vec![5], "a line inside one pixel lights it");
+    assert_eq!(lit(2.2, 7.8), (2..=7).collect::<Vec<_>>(), "ends inside pixels");
+    assert_eq!(lit(7.8, 2.2), (2..=7).collect::<Vec<_>>(), "ends inside pixels, reversed");
     let mut r = Raster::new(3, 12);
     r.line(1.5, 2.0, 1.5, 8.0, 1.0, None);
     assert_eq!((0..12).filter(|&y| r.get(1, y) > 0.0).collect::<Vec<_>>(), (2..=8).collect::<Vec<_>>(), "steep");

@@ -83,9 +83,11 @@ impl Raster {
     }
 
     /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1). The end
-    /// columns are rounded, so a line whose end sits on a pixel edge lights
-    /// one column past it. That is intended: chained segments (trails) share
-    /// and light twice their joint column, which keeps them visible.
+    /// columns are rounded, so where the end with the larger coordinate (the
+    /// right end, or the lower end of a steep line) sits on a pixel edge, the
+    /// line lights one column past it. That is intended: chained segments
+    /// (trails) share and light twice their joint column, which keeps them
+    /// visible.
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]
