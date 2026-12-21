@@ -46,6 +46,7 @@ crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi && p . is_finite () && v . is_finite () && (0.0 ..= 1.0) . contains (& e)
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 1 . abs () <= v . abs ()
+crates/ascii-experiments/src/lorenz/mod.rs :: Lorenz::project :: ensures :: | r : & (f64 , f64) | r . 0 . is_finite () && r . 1 . is_finite ()
 crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::gap :: ensures :: | g : & f64 | (0.0 ..= std :: f64 :: consts :: PI + 1e-12) . contains (g)
 crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::substeps :: ensures :: | n : & usize | (1 ..= MAX_SUBSTEPS) . contains (n)
 crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::momenta :: requires :: sys . is_valid () && w . iter () . all (| v | v . is_finite ())
@@ -126,6 +127,7 @@ ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-co
 28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
 78954f827f0b6bc5aec36dbaafa03cc8270fc9921d0297183dc7b7bf5a67b3e1 crates/ascii-experiments/src/ball/checks.rs
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
+03ef10bfa9770663d8a4b6670ccfd15f07658023724b610c53415507c1dc0bff crates/ascii-experiments/src/lorenz/checks.rs
 a08c22d8e4e9362370919fbe5d4665e80560461ab267bd67ddb24bf5357081d0 crates/ascii-experiments/src/pendulum/checks.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs

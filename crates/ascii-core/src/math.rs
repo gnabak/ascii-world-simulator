@@ -22,3 +22,7 @@ pub fn sqrt(x: f64) -> f64 {
 pub fn atan2(y: f64, x: f64) -> f64 {
     libm::atan2(y, x)
 }
+
+pub fn log10(x: f64) -> f64 {
+    libm::log10(x)
+}
