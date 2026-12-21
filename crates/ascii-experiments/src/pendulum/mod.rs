@@ -128,12 +128,22 @@ pub static META: ExperimentMeta = ExperimentMeta {
     world: WorldRect { x_min: -1.15, x_max: 1.15, y_min: -1.15, y_max: 1.15 },
 };
 
-const ROD: Rgb = Rgb::new(200, 205, 214);
-const BOB1: Rgb = Rgb::new(120, 220, 170);
-const BOB2: Rgb = Rgb::new(255, 170, 90);
+/// Rods and pivot of the main run.
+pub const ROD: Rgb = Rgb::new(200, 205, 214);
+/// Upper bob of the main run.
+pub const BOB1: Rgb = Rgb::new(120, 220, 170);
+/// Lower bob of the main run: yellow, so it stands out on the muted
+/// trail it draws.
+pub const BOB2: Rgb = Rgb::new(255, 225, 90);
 /// Ghost colours, in order.
 pub const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 140, 200), Rgb::new(170, 120, 190), Rgb::new(110, 160, 160), Rgb::new(160, 150, 110)];
+
+/// Trail colour at age `age` (0 oldest, 1 newest): a muted clay that fades to
+/// a dim warm grey, so the trail stays behind the rods and bobs.
+pub fn trail_color(age: f32) -> Rgb {
+    Rgb::new((52.0 + 113.0 * age) as u8, (46.0 + 49.0 * age) as u8, (45.0 + 27.0 * age) as u8)
+}
 
 /// One pendulum: its state, and whether it blew up (then it stays frozen).
 #[derive(Clone, Copy, Debug)]
@@ -384,7 +394,7 @@ impl Experiment for Pendulum {
         let n = self.trail.len();
         for (i, (a, b)) in self.trail.iter().zip(self.trail.iter().skip(1)).enumerate() {
             let age = (i + 1) as f32 / n.max(1) as f32;
-            let c = Rgb::new((60.0 + 190.0 * age) as u8, (40.0 + 120.0 * age) as u8, (30.0 + 50.0 * age) as u8);
+            let c = trail_color(age);
             let (a, b) = (px((a.0 * k, a.1 * k)), px((b.0 * k, b.1 * k)));
             raster.line(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(c));
         }
