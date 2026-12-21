@@ -59,8 +59,8 @@ static META: ExperimentMeta = ExperimentMeta {
     world: WorldRect { x_min: -1.0, x_max: 1.0, y_min: -1.0, y_max: 1.0 },
 };
 
-/// An experiment that breaks the trait's rule: it changes its state before
-/// rejecting an out-of-range value.
+/// An experiment that rejects 3 properly but breaks the trait's rule for 4:
+/// it changes its state before rejecting it.
 struct Careless(f64);
 
 impl Experiment for Careless {
@@ -71,6 +71,10 @@ impl Experiment for Careless {
         self.0 = 0.0;
     }
     fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
+        // Rejects 3 (a value the specs allow) properly, without changing.
+        if value == ParamValue::Float(3.0) {
+            return Err(ParamError::OutOfRange { key: key.to_string() });
+        }
         self.0 += 1.0;
         if value == ParamValue::Float(4.0) {
             return Err(ParamError::OutOfRange { key: key.to_string() });
@@ -112,4 +116,17 @@ fn a_change_the_specs_reject_leaves_everything_as_it_was() {
     assert!(r.set_param("g", ParamValue::Float(9.0)).is_err());
     assert!(r.set_param("x", ParamValue::Float(1.0)).is_err());
     assert_eq!((r.params(), r.state_hash()), (&params, hash));
+}
+
+/// A value the specs allow but the experiment rejects leaves the parameters
+/// as they were too: the runner commits them only after the experiment
+/// accepts.
+#[test]
+fn a_change_the_experiment_rejects_leaves_the_parameters_as_they_were() {
+    let mut r = careless();
+    let (params, hash) = (r.params().clone(), r.state_hash());
+    assert!(r.set_param("g", ParamValue::Float(3.0)).is_err());
+    assert_eq!((r.params(), r.state_hash()), (&params, hash));
+    assert!(r.set_param("g", ParamValue::Float(2.0)).is_ok());
+    assert_eq!(r.params().float("g"), 2.0);
 }

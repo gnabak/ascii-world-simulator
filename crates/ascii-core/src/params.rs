@@ -119,10 +119,10 @@ impl ParamSpec {
         }
     }
 
-    /// Value from its text form. Only the forms [`ParamSpec::format`] could
-    /// write are accepted, plus `true`/`false` for booleans and any float or
-    /// integer spelling Rust parses, except a leading `+` (in a query string
-    /// `+` often means a space, so one value would have two spellings).
+    /// Value from its text form: any float or integer spelling Rust parses,
+    /// `1`/`0`/`true`/`false` for booleans, and an option's text for choices.
+    /// A leading `+` is rejected, since in a query string it often stands for
+    /// a space.
     pub fn parse(&self, text: &str) -> Result<ParamValue, ParamError> {
         let bad = || ParamError::Unparsable { key: self.key.to_string(), text: text.to_string() };
         if text.starts_with('+') {

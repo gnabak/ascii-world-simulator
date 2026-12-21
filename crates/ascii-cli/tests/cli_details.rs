@@ -25,6 +25,9 @@ fn decode(lit: &str) -> Option<String> {
                 'f' => out.push('\u{c}'),
                 'u' => {
                     let hex: String = chars.by_ref().take(4).collect();
+                    if hex.len() != 4 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
                     out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
                 }
                 _ => return None,
@@ -54,10 +57,60 @@ fn strings_with_quotes_backslashes_and_control_characters_round_trip() {
     }
 }
 
+/// True if `s` matches JSON's number grammar:
+/// `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`.
+fn is_json_number(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = usize::from(b.first() == Some(&b'-'));
+    let digits = |i: &mut usize| {
+        let start = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i - start
+    };
+    let start = i;
+    let n = digits(&mut i);
+    if n == 0 || (n > 1 && b[start] == b'0') {
+        return false;
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        if digits(&mut i) == 0 {
+            return false;
+        }
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+            i += 1;
+        }
+        if digits(&mut i) == 0 {
+            return false;
+        }
+    }
+    i == b.len()
+}
+
+#[test]
+fn the_json_checks_reject_what_json_rejects() {
+    for bad in ["\"\\u7\"", "\"\\u+007\"", "\"\\x\"", "\"a\"b\"", "\"\n\"", "x"] {
+        assert_eq!(decode(bad), None, "{bad} decoded");
+    }
+    for good in ["0", "-0", "2.5", "-2.5e-3", "1E+5", "120"] {
+        assert!(is_json_number(good), "{good} rejected");
+    }
+    for bad in ["+0", "1.", ".5", "01", "-", "1e", "1e+", "NaN", "inf", ""] {
+        assert!(!is_json_number(bad), "{bad} accepted");
+    }
+}
+
 #[test]
 fn numbers_are_json_numbers_and_non_finite_values_are_null() {
-    for v in [0.0, -2.5, 1e-300, 123456789.0, f64::MAX] {
-        assert_eq!(json_num(v).parse::<f64>(), Ok(v), "{v}");
+    for v in [0.0, -0.0, -2.5, 1e-300, 123456789.0, f64::MAX, f64::MIN_POSITIVE] {
+        let s = json_num(v);
+        assert!(is_json_number(&s), "{v} wrote {s}");
+        assert_eq!(s.parse::<f64>(), Ok(v), "{v}");
     }
     for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(json_num(v), "null", "{v}");
