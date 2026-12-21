@@ -132,16 +132,17 @@ pub static META: ExperimentMeta = ExperimentMeta {
 pub const ROD: Rgb = Rgb::new(200, 205, 214);
 /// Upper bob of the main run.
 pub const BOB1: Rgb = Rgb::new(120, 220, 170);
-/// Lower bob of the main run: yellow, so it stands out on the orange-red
+/// Lower bob of the main run: yellow, so it stands out on the muted
 /// trail it draws.
 pub const BOB2: Rgb = Rgb::new(255, 225, 90);
 /// Ghost colours, in order.
 pub const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 140, 200), Rgb::new(170, 120, 190), Rgb::new(110, 160, 160), Rgb::new(160, 150, 110)];
 
-/// Trail colour at age `age` (0 oldest, 1 newest): dark red to orange-red.
+/// Trail colour at age `age` (0 oldest, 1 newest): a muted clay that fades to
+/// a dim warm grey, so the trail stays behind the rods and bobs.
 pub fn trail_color(age: f32) -> Rgb {
-    Rgb::new((70.0 + 165.0 * age) as u8, (35.0 + 75.0 * age) as u8, (25.0 + 35.0 * age) as u8)
+    Rgb::new((52.0 + 113.0 * age) as u8, (46.0 + 49.0 * age) as u8, (45.0 + 27.0 * age) as u8)
 }
 
 /// One pendulum: its state, and whether it blew up (then it stays frozen).
