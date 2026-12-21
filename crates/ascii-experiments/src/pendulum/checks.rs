@@ -12,7 +12,7 @@ pub static CHECKS: &[Check] = &[
     Check { name: "at the default constants, 2° swings match the linear normal modes within 1%", run: normal_modes },
     Check { name: "with RK4 and no damping, energy drifts under 0.1% over 60 s from 120°/120°", run: rk4_drift },
     Check {
-        name: "at every slider corner with g = 20, RK4 drifts under 0.1% over 20 s from near-upright starts; the defaults take one step per tick",
+        name: "at every mass and length corner, g 9.81 and 20, RK4 drifts under 0.1% over 60 s from near-upright starts; the defaults take one step per tick and the HUD shows substeps only when above 1",
         run: corners,
     },
     Check { name: "explicit Euler gains energy over 60 s from 120°/120°", run: euler_gains },
@@ -99,32 +99,43 @@ fn rk4_drift() -> CheckResult {
 /// The slider ranges' stiff corners need substeps (see `Pendulum::substeps`);
 /// the defaults must not, so the spec's numbers stay measured at 1/240 s.
 fn corners() -> CheckResult {
-    ensure(pendulum(&[]).substeps() == 1, || format!("defaults take {} substeps", pendulum(&[]).substeps()))?;
+    let defaults = pendulum(&[]);
+    ensure(defaults.substeps() == 1, || format!("defaults take {} substeps", defaults.substeps()))?;
+    ensure(defaults.metrics().iter().all(|m| m.name != "substeps"), || {
+        "the HUD shows substeps at the defaults".into()
+    })?;
+    let f = ParamValue::Float;
+    let stiff = pendulum(&[("m1", f(0.5)), ("m2", f(3.0)), ("l1", f(0.5)), ("l2", f(0.5)), ("g", f(20.0))]);
+    let shown = stiff.metrics().iter().find(|m| m.name == "substeps").map(|m| m.value);
+    ensure(stiff.substeps() > 1 && shown == Some(stiff.substeps() as f64), || {
+        format!("stiff corner: {} substeps, HUD shows {shown:?}", stiff.substeps())
+    })?;
     for m1 in [0.5, 3.0] {
         for m2 in [0.5, 3.0] {
             for l1 in [0.5, 2.0] {
                 for l2 in [0.5, 2.0] {
-                    for (a1, a2) in [(-179.0, -179.0), (180.0, 0.0)] {
-                        let f = ParamValue::Float;
-                        let mut e = pendulum(&[
-                            ("m1", f(m1)),
-                            ("m2", f(m2)),
-                            ("l1", f(l1)),
-                            ("l2", f(l2)),
-                            ("g", f(20.0)),
-                            ("a1", f(a1)),
-                            ("a2", f(a2)),
-                            ("ghosts", ParamValue::Int(0)),
-                        ]);
-                        let e0 = e.energy();
-                        let worst = energies(&mut e, 20.0).iter().map(|x| (x / e0 - 1.0).abs()).fold(0.0, f64::max);
-                        ensure(worst < 0.001, || {
-                            format!(
-                                "m1 {m1} m2 {m2} l1 {l1} l2 {l2} from {a1}°/{a2}°: RK4 drift {:.4}% with {} substeps",
-                                worst * 100.0,
-                                e.substeps()
-                            )
-                        })?;
+                    for g in [9.81, 20.0] {
+                        for (a1, a2) in [(-179.0, -179.0), (180.0, 0.0), (179.0, -179.0)] {
+                            let mut e = pendulum(&[
+                                ("m1", f(m1)),
+                                ("m2", f(m2)),
+                                ("l1", f(l1)),
+                                ("l2", f(l2)),
+                                ("g", f(g)),
+                                ("a1", f(a1)),
+                                ("a2", f(a2)),
+                                ("ghosts", ParamValue::Int(0)),
+                            ]);
+                            let e0 = e.energy();
+                            let worst = energies(&mut e, 60.0).iter().map(|x| (x / e0 - 1.0).abs()).fold(0.0, f64::max);
+                            ensure(worst < 0.001, || {
+                                format!(
+                                    "m1 {m1} m2 {m2} l1 {l1} l2 {l2} g {g} from {a1}°/{a2}°: RK4 drift {:.4}% with {} substeps",
+                                    worst * 100.0,
+                                    e.substeps()
+                                )
+                            })?;
+                        }
                     }
                 }
             }
@@ -222,6 +233,13 @@ fn blow_up_freezes() -> CheckResult {
     let frozen: Vec<u64> = e.state().iter().map(|v| v.to_bits()).collect();
     e.step(0.2);
     ensure(e.state().iter().map(|v| v.to_bits()).eq(frozen), || "a frozen run moved".into())?;
+    // Live changes do not thaw a frozen run; only a restart does.
+    e.set_param("g", ParamValue::Float(5.0)).map_err(|err| format!("g: {err}"))?;
+    e.set_param("m2", ParamValue::Float(2.0)).map_err(|err| format!("m2: {err}"))?;
+    ensure(e.diverged() == runs, || format!("a live change thawed runs: {} of {runs} frozen", e.diverged()))?;
+    let held: Vec<u64> = e.state().iter().map(|v| v.to_bits()).collect();
+    e.step(META.dt);
+    ensure(e.state().iter().map(|v| v.to_bits()).eq(held), || "a frozen run moved after a live change".into())?;
     ensure(e.metrics().iter().any(|m| m.name == "diverged" && m.value >= 1.0), || "blow-up not reported".into())?;
     e.reset(&ParamValues::defaults(PARAMS), 0);
     ensure(e.diverged() == 0 && e.state().iter().all(|v| v.is_finite()), || "reset did not clear the blow-up".into())?;
@@ -233,21 +251,23 @@ fn live_change() -> CheckResult {
     for _ in 0..500 {
         e.step(META.dt);
     }
-    let before: Vec<(f64, f64, [f64; 2])> = e.runs().map(|s| (s.theta1, s.theta2, e.system().dh_dp(&s))).collect();
-    for (key, v) in [("m2", 2.5), ("l1", 0.7), ("g", 3.0)] {
+    // Each mass and length on its own, then g: angles bit-equal, ω kept.
+    for (key, v) in [("m1", 1.7), ("m2", 2.5), ("l1", 0.7), ("l2", 1.4), ("g", 3.0)] {
+        let before: Vec<(f64, f64, [f64; 2])> = e.runs().map(|s| (s.theta1, s.theta2, e.system().dh_dp(&s))).collect();
         e.set_param(key, ParamValue::Float(v)).map_err(|err| format!("{key}: {err}"))?;
+        let sys = e.system();
+        for (i, (s, b)) in e.runs().zip(before).enumerate() {
+            let w = sys.dh_dp(&s);
+            let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
+            ensure(s.theta1 == b.0 && s.theta2 == b.1, || format!("{key}: run {i}: angles changed"))?;
+            ensure(close(w[0], b.2[0]) && close(w[1], b.2[1]), || format!("{key}: run {i}: ω {w:?} was {:?}", b.2))?;
+        }
+        ensure(e.drift_percent().abs() < 1e-9, || format!("{key}: drift does not restart: {}%", e.drift_percent()))?;
     }
     let sys: System = e.system();
-    ensure(sys.m2 == 2.5 && sys.l1 == 0.7 && sys.g == 3.0, || format!("constants not applied: {sys:?}"))?;
-    ensure(e.drift_percent().abs() < 1e-9, || {
-        format!("drift does not restart after a change: {}%", e.drift_percent())
+    ensure(sys.m1 == 1.7 && sys.m2 == 2.5 && sys.l1 == 0.7 && sys.l2 == 1.4 && sys.g == 3.0, || {
+        format!("constants not applied: {sys:?}")
     })?;
-    for (i, (s, b)) in e.runs().zip(before).enumerate() {
-        let w = sys.dh_dp(&s);
-        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
-        ensure(s.theta1 == b.0 && s.theta2 == b.1, || format!("run {i}: angles changed"))?;
-        ensure(close(w[0], b.2[0]) && close(w[1], b.2[1]), || format!("run {i}: ω {w:?} was {:?}", b.2))?;
-    }
     // The integrator and damping also change live: same angles and momenta
     // (the constants that set p did not change), then the new scheme steps.
     let mut e = pendulum(&[]);

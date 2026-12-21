@@ -39,6 +39,11 @@ pub const TRAIL: usize = 720;
 /// Most substeps per tick (see [`Pendulum::substeps`]).
 pub const MAX_SUBSTEPS: usize = 8;
 
+/// Reference for the stiffness proxy in [`Pendulum::substeps`]: just above
+/// its value at the defaults (0.018456), so the defaults take exactly one
+/// substep.
+pub const PROXY_REF: f64 = 0.0185;
+
 /// Slider ranges. Their stiff corners (light upper bob under a heavy lower
 /// one, short rods, strong gravity) are too fast for one 1/240 s step even
 /// with RK4, so [`Pendulum::substeps`] splits each tick there. Damping is
@@ -238,15 +243,16 @@ impl Pendulum {
     /// Integration substeps per 1/240 s tick: 1 at the default constants (so
     /// the spec's acceptance numbers are measured at exactly dt = 1/240 s),
     /// more where the system is stiffer. The stiffness proxy is
-    /// dt·√(g / min(l1, l2))·√((m1 + m2) / m1), relative to its default value
-    /// 0.01846, raised to the power 1.5 (as r·√r, exact under IEEE). Over the
-    /// slider corners this keeps RK4's 60 s energy drift under 0.011% with at
-    /// most [`MAX_SUBSTEPS`].
+    /// dt·√(g / min(l1, l2))·√((m1 + m2) / m1), divided by [`PROXY_REF`] and
+    /// raised to the power 1.5 (as r·√r: only correctly rounded operations,
+    /// so the CLI and the browser agree). Over the slider corners this keeps
+    /// RK4's 60 s energy drift under 0.011% with at most [`MAX_SUBSTEPS`].
+    /// Small moves off the defaults (g ≥ 9.86, or m1 = 0.9) already take 2.
     #[ensures(|n: &usize| (1..=MAX_SUBSTEPS).contains(n))]
     pub fn substeps(&self) -> usize {
         let s = &self.sys;
         let proxy = META.dt * (s.g / s.l1.min(s.l2)).sqrt() * ((s.m1 + s.m2) / s.m1).sqrt();
-        let r = proxy / 0.0185;
+        let r = proxy / PROXY_REF;
         ((r * r.sqrt()).ceil() as usize).clamp(1, MAX_SUBSTEPS)
     }
 
