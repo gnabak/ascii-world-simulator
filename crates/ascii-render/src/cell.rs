@@ -121,6 +121,8 @@ impl CellGrid {
 
     /// The frame as plain text: `rows` lines of exactly `cols` characters,
     /// joined by `\n`, with no escape codes and no trailing newline.
+    /// Colours are dropped, so a top half block over a different-coloured
+    /// bottom half (both halves lit) is written as a full block.
     #[ensures(|s: &String| s.lines().count() == self.rows)]
     #[ensures(|s: &String| s.lines().all(|l| l.chars().count() == self.cols))]
     #[ensures(|s: &String| !s.contains('\u{1b}'))]
@@ -131,7 +133,10 @@ impl CellGrid {
                 out.push('\n');
             }
             for col in 0..self.cols {
-                out.push(self.cells[row * self.cols + col].ch);
+                let c = self.cells[row * self.cols + col];
+                // A top half block over a coloured background is two lit
+                // halves in different colours; without colour it is a full block.
+                out.push(if c.ch == '▀' && c.bg.is_some() { '█' } else { c.ch });
             }
         }
         out

@@ -2,7 +2,10 @@
 //! `wasm_bindgen` wrapper in `lib.rs` only forwards calls.
 
 use ascii_contracts::{ensures, requires};
-use ascii_core::{MAX_TICKS_PER_FRAME, ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
+// `MAX_TICKS_PER_FRAME` is only used by a contract, which release builds leave out.
+#[cfg_attr(not(debug_assertions), allow(unused_imports))]
+use ascii_core::MAX_TICKS_PER_FRAME;
+use ascii_core::{ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
 use ascii_experiments::{REGISTRY, find, runner};
 use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode};
 use std::fmt::Write as _;

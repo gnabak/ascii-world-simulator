@@ -1,6 +1,9 @@
 //! Encoders: raster pixels to character cells.
 
-use crate::{Cell, CellGrid, Invariant, Raster, Rgb};
+// `Invariant` is only used by contracts, which release builds leave out.
+#[cfg_attr(not(debug_assertions), allow(unused_imports))]
+use crate::Invariant;
+use crate::{Cell, CellGrid, Raster, Rgb};
 use ascii_contracts::{ensures, requires};
 
 /// Ten levels, darkest first. Index 0 is a space so faint pixels stay blank.

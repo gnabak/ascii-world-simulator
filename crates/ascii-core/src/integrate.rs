@@ -7,6 +7,8 @@
 
 use ascii_contracts::requires;
 
+// Only used by contracts, which release builds leave out.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 fn finite<const N: usize>(v: &[f64; N]) -> bool {
     v.iter().all(|x| x.is_finite())
 }
