@@ -8,13 +8,13 @@ const RED: Rgb = Rgb::new(255, 0, 0);
 const BLUE: Rgb = Rgb::new(0, 0, 255);
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "contract violation: precondition")]
 fn pixel_aspect_rejects_a_cell_aspect_just_below_the_range() {
     pixel_aspect(Mode::Braille, CELL_ASPECT_MIN.next_down());
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "contract violation: precondition")]
 fn pixel_aspect_rejects_a_cell_aspect_just_above_the_range() {
     pixel_aspect(Mode::Ramp, CELL_ASPECT_MAX.next_up());
 }
@@ -72,27 +72,46 @@ fn half_blocks_keep_both_colours_and_plain_text_shows_both_halves() {
     assert_eq!(cell(Some(RED), Some(BLUE)), (c('▀', Some(RED), Some(BLUE)), "█".into()));
 }
 
-/// A line lights the pixels its centres lie on and stops at its ends: one
-/// from the left edge of pixel 2 to the left edge of pixel 8 lights 2 to 7.
+/// A line's end columns are rounded (see `Raster::line`): one from the left
+/// edge of pixel 2 to the left edge of pixel 8 lights 2 to 8, in either
+/// direction and steep too; centre to centre lights 2 to 7.
 #[test]
-fn a_line_does_not_overshoot_its_endpoints() {
+fn a_lines_end_columns_are_rounded() {
     let lit = |x0: f64, x1: f64| {
         let mut r = Raster::new(12, 3);
         r.line(x0, 1.5, x1, 1.5, 1.0, None);
         (0..12).filter(|&x| r.get(x, 1) > 0.0).collect::<Vec<_>>()
     };
-    assert_eq!(lit(2.0, 8.0), (2..8).collect::<Vec<_>>());
-    assert_eq!(lit(8.0, 2.0), (2..8).collect::<Vec<_>>(), "reversed");
-    assert_eq!(lit(2.5, 7.5), (2..8).collect::<Vec<_>>(), "centre to centre");
+    assert_eq!(lit(2.0, 8.0), (2..=8).collect::<Vec<_>>());
+    assert_eq!(lit(8.0, 2.0), (2..=8).collect::<Vec<_>>(), "reversed");
+    assert_eq!(lit(2.5, 7.5), (2..=7).collect::<Vec<_>>(), "centre to centre");
     assert_eq!(lit(5.1, 5.3), vec![5], "a line inside one pixel lights it");
-    // Steep lines clip the same way along y.
     let mut r = Raster::new(3, 12);
     r.line(1.5, 2.0, 1.5, 8.0, 1.0, None);
-    assert_eq!((0..12).filter(|&y| r.get(1, y) > 0.0).collect::<Vec<_>>(), (2..8).collect::<Vec<_>>());
+    assert_eq!((0..12).filter(|&y| r.get(1, y) > 0.0).collect::<Vec<_>>(), (2..=8).collect::<Vec<_>>(), "steep");
+}
+
+/// A trail drawn as a chain of short segments at 0.55 (as the experiments
+/// draw theirs) has a pixel at or above the encoders' 0.5 threshold in every
+/// column it crosses, so braille and half-block modes show it unbroken.
+#[test]
+fn a_chained_trail_stays_above_the_threshold_in_every_column() {
+    let mut r = Raster::new(200, 40);
+    let y = |x: f64| 5.0 + 0.002 * (x - 100.0) * (x - 100.0);
+    let mut x = 6.0;
+    while x < 194.0 {
+        r.line(x, y(x), x + 0.7, y(x + 0.7), 0.55, None);
+        x += 0.7;
+    }
+    for col in 7..193 {
+        assert!((0..40).any(|row| r.get(col, row) >= 0.5), "column {col} has no pixel at 0.5");
+    }
 }
 
 /// A long line far beyond the raster, clipped first, still draws its part
-/// inside; at ±f64::MAX the clip must not overflow into NaN.
+/// inside; at ±f64::MAX the clip must not overflow into NaN. (Only segments
+/// whose midpoint is near the raster: far-off midpoints lose the clipped
+/// ends to cancellation, see `clip_halves`.)
 #[test]
 fn clipped_lines_still_draw_the_part_inside() {
     for (x0, x1) in [(-1e6, 1e6), (-f64::MAX, f64::MAX), (f64::MAX, -f64::MAX)] {
@@ -107,9 +126,13 @@ fn clipped_lines_still_draw_the_part_inside() {
 }
 
 /// A disc or ellipse too small to cover a pixel centre still lights the
-/// pixel containing its centre.
+/// pixel containing its centre; one that covers centres is not brightened
+/// there by the fallback.
 #[test]
 fn a_tiny_disc_or_ellipse_does_not_vanish() {
+    let mut r = Raster::new(10, 10);
+    r.disc(5.5, 5.5, 2.0, 0.4, 0.5, None);
+    assert_eq!(r.get(5, 5), 0.4, "centre pixel of a normal disc");
     let mut r = Raster::new(10, 10);
     r.disc(5.0, 5.0, 0.3, 1.0, 0.5, Some(RED));
     assert_eq!((r.get(5, 5), r.color_at(5, 5), r.total()), (1.0, Some(RED), 1.0));

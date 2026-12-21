@@ -82,7 +82,10 @@ impl Raster {
         (px < self.width && py < self.height).then(|| self.intensity[py * self.width + px])
     }
 
-    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1).
+    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1). The end
+    /// columns are rounded, so a line whose end sits on a pixel edge lights
+    /// one column past it. That is intended: chained segments (trails) share
+    /// and light twice their joint column, which keeps them visible.
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]
@@ -100,15 +103,12 @@ impl Raster {
         let (x0, y0, x1, y1) = if x0 > x1 { (x1, y1, x0, y0) } else { (x0, y0, x1, y1) };
         let dx = x1 - x0;
         let gradient = if dx.abs() < 1e-12 { 0.0 } else { (y1 - y0) / dx };
-        // Columns whose centre lies on the segment; a segment between two
-        // centres draws the nearer column, so it never vanishes.
-        let (xs, xe) = match (x0.ceil(), x1.floor()) {
-            (s, e) if s <= e => (s as i64, e as i64),
-            _ => {
-                let m = ((x0 + x1) * 0.5).round() as i64;
-                (m, m)
-            }
-        };
+        // End columns are rounded, so a line lights the column nearest each
+        // end even past it. Chained segments (trails) then light every joint
+        // twice, which keeps them above the encoders' 0.5 threshold where Wu
+        // splits a line's brightness between two rows.
+        let xs = x0.round() as i64;
+        let xe = x1.round() as i64;
         for xi in xs..=xe {
             let y = y0 + gradient * (xi as f64 - x0);
             let yf = y.floor();
@@ -227,7 +227,10 @@ fn clip_segment(x0: &mut f64, y0: &mut f64, x1: &mut f64, y1: &mut f64, lo: f64,
 
 /// [`clip_segment`] for segments whose extent overflows `f64` (endpoints near
 /// ±`f64::MAX`): the segment is midpoint m plus s times half-extent h for s in
-/// [-1, 1], and m and h stay finite.
+/// [-1, 1], and m and h stay finite. The result is never NaN, but where the
+/// midpoint is astronomically far from the clip square, cancellation in
+/// m + s·h loses the clipped endpoints and nothing is drawn. `View::to_px`
+/// bounds its output, so experiments never draw such lines.
 fn clip_halves(x0: &mut f64, y0: &mut f64, x1: &mut f64, y1: &mut f64, lo: f64, hi: f64) -> bool {
     let (mx, my) = (*x0 * 0.5 + *x1 * 0.5, *y0 * 0.5 + *y1 * 0.5);
     let (hx, hy) = (*x1 * 0.5 - *x0 * 0.5, *y1 * 0.5 - *y0 * 0.5);
