@@ -8,6 +8,7 @@
 
 pub mod experiment;
 pub mod integrate;
+pub mod json;
 pub mod math;
 pub mod params;
 pub mod rng;

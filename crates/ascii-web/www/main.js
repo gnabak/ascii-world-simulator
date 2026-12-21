@@ -87,9 +87,15 @@ async function main() {
     $("experiments").append(a);
   }
 
+  // Browsers limit how often a page may rewrite its URL (Safari throws), so
+  // dragging a slider updates it once the drag pauses.
+  let urlTimer = 0;
   const syncUrl = () => {
     $("error").hidden = true;
-    history.replaceState(null, "", `?${app.query()}`);
+    clearTimeout(urlTimer);
+    urlTimer = setTimeout(() => {
+      try { history.replaceState(null, "", `?${app.query()}`); } catch { /* keep the old URL */ }
+    }, 150);
   };
 
   for (const m of ["braille", "ramp", "half"]) {
@@ -114,10 +120,17 @@ async function main() {
     let input;
     if (p.kind === "float" || p.kind === "int") {
       input = Object.assign(document.createElement("input"), { type: "range", min: p.min, max: p.max, step: p.step, value: p.value });
-      out.textContent = p.value;
+      // At most 4 decimals (more if the step has them), trailing zeros
+      // dropped: 8/3 reads 2.6667 rather than 2.6666666666666665, and 9.81
+      // stays 9.81 on a 0.1 step.
+      const digits = Math.max(4, (String(p.step).split(".")[1] ?? "").length);
+      const show = (v) => (out.textContent = String(Number(Number(v).toFixed(digits))));
+      show(p.value);
       input.oninput = () => {
-        try { app.set_param(p.key, input.value); out.textContent = input.value; syncUrl(); paint(); }
-        catch (e) { out.textContent = "invalid"; }
+        try { app.set_param(p.key, input.value); show(input.value); }
+        catch (e) { out.textContent = "invalid"; return; }
+        syncUrl();
+        paint();
       };
     } else if (p.kind === "bool") {
       input = Object.assign(document.createElement("input"), { type: "checkbox", checked: p.value });
@@ -143,13 +156,17 @@ async function main() {
   $("reseed").onclick = () => { app.reseed(BigInt(Math.floor(Math.random() * 2 ** 32))); syncUrl(); paint(); };
   $("speed").oninput = () => setSpeed(Number($("speed").value));
   $("copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(location.href); $("copy").textContent = "copied"; }
+    // Built from the app, not location.href, which may lag a moment behind (see syncUrl).
+    const link = `${location.origin}${location.pathname}?${app.query()}`;
+    try { await navigator.clipboard.writeText(link); $("copy").textContent = "copied"; }
     catch { $("copy").textContent = "copy failed"; }
     setTimeout(() => ($("copy").textContent = "copy link"), 1500);
   };
 
   window.addEventListener("keydown", (e) => {
     if (e.target.closest("input, select, textarea")) return;
+    // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const modes = ["braille", "ramp", "half"];
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
@@ -170,6 +187,14 @@ async function main() {
   setPauseLabel();
   if (!badLink) syncUrl();
   new ResizeObserver(() => { layout(); paint(); }).observe(canvas);
+  // Moving the window to a screen with another pixel density changes
+  // devicePixelRatio without resizing the canvas.
+  const watchDpr = () => {
+    // Optional call: Safari before 14 has no MediaQueryList.addEventListener.
+    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.(
+      "change", () => { layout(); paint(); watchDpr(); }, { once: true });
+  };
+  watchDpr();
   layout();
 
   let last = performance.now();
@@ -184,9 +209,8 @@ async function main() {
 }
 
 function showError(msg) {
-  const el = document.getElementById("error");
-  el.textContent = msg;
-  el.hidden = false;
+  $("error").textContent = msg;
+  $("error").hidden = false;
 }
 
 main().catch((e) => {

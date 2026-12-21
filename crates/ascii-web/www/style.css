@@ -9,7 +9,7 @@
 :root {
   --bg: #0d0f12;
   --fg: #d6dbe2;
-  --dim: #6e7681;
+  --dim: #7d8590; /* 5.2:1 on --bg, above WCAG AA's 4.5:1 */
   --accent: #78dcaa;
   --line: #2a2f36;
   color-scheme: dark;

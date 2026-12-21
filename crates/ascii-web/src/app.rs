@@ -5,6 +5,7 @@ use ascii_contracts::{ensures, requires};
 // `MAX_TICKS_PER_FRAME` is only used by a contract, which release builds leave out.
 #[cfg_attr(not(debug_assertions), allow(unused_imports))]
 use ascii_core::MAX_TICKS_PER_FRAME;
+use ascii_core::json::{json_num, json_str};
 use ascii_core::{ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
 use ascii_experiments::{REGISTRY, find, runner};
 use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode};
@@ -35,22 +36,6 @@ pub struct App {
 
 fn query_get<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     query.trim_start_matches('?').split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
-}
-
-fn json_str(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 impl App {
@@ -243,15 +228,18 @@ impl App {
             .iter()
             .map(|s| {
                 let value = vals.get(s.key).map_or("null".to_string(), |v| match v {
-                    ParamValue::Float(x) => format!("{x}"),
+                    ParamValue::Float(x) => json_num(x),
                     ParamValue::Int(x) => format!("{x}"),
                     ParamValue::Bool(x) => format!("{x}"),
                     ParamValue::Choice(i) => format!("{i}"),
                 });
                 let kind = match s.kind {
-                    ParamKind::Float { min, max, step, .. } => {
-                        format!("\"kind\":\"float\",\"min\":{min},\"max\":{max},\"step\":{step}")
-                    }
+                    ParamKind::Float { min, max, step, .. } => format!(
+                        "\"kind\":\"float\",\"min\":{},\"max\":{},\"step\":{}",
+                        json_num(min),
+                        json_num(max),
+                        json_num(step)
+                    ),
                     ParamKind::Int { min, max, .. } => {
                         format!("\"kind\":\"int\",\"min\":{min},\"max\":{max},\"step\":1")
                     }
