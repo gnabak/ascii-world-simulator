@@ -46,9 +46,10 @@ fn a_ball_touching_a_wall_never_moves_into_it() {
 /// With restitution 0 a wall takes all the velocity into it: once a ball has
 /// reached the floor it stays on it with no vertical speed, and once it has
 /// reached a side wall it stays there with no horizontal speed. (A ball that
-/// has not reached a side wall yet keeps sliding along the floor.)
+/// has not reached a side wall yet keeps sliding along the floor, and one
+/// that touches the ceiling falls away from it.)
 #[test]
-fn with_restitution_0_a_ball_stops_for_good_at_each_wall_it_reaches() {
+fn with_restitution_0_a_ball_stops_for_good_at_the_floor_and_side_walls() {
     for seed in 1..=4 {
         let mut b = ball(&[("e", ParamValue::Float(0.0)), ("n", ParamValue::Int(12))], seed);
         let r = radius(&b);

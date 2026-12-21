@@ -45,8 +45,9 @@ fn changing_ghosts_or_offset_mid_run_restarts_and_sigma_does_not() {
     assert_eq!((e.time(), e.main(), e.runs().count()), (t, main, 6), "σ restarted the run");
 }
 
-/// At the steepest corner, σ = 20 and ρ = 50, every run stays on screen in
-/// both projections and none freezes.
+/// At σ = 20, ρ = 50 (the top of both ranges, where the zoom-out is largest)
+/// every run stays on screen in both projections and none freezes. This is
+/// not the worst case: some lower ρ with perspective goes slightly further out.
 #[test]
 fn at_sigma_20_and_rho_50_every_run_stays_on_screen() {
     let w = META.world;
@@ -75,7 +76,8 @@ fn at_sigma_20_and_rho_50_every_run_stays_on_screen() {
 }
 
 /// Perspective scales a point by camera distance over its distance from the
-/// camera (100 units away), never by more than 10.
+/// camera (100 units away), never by more than 10. Depth is measured along
+/// the rotated view, so a turned view changes it.
 #[test]
 fn perspective_scales_by_camera_distance() {
     let ortho = lorenz(&[("rot", ParamValue::Float(0.0))]);
@@ -89,6 +91,17 @@ fn perspective_scales_by_camera_distance() {
             "depth {y}: ({pu}, {pv}) vs {k}×({ou}, {ov})"
         );
     }
+    // After 1 s at 0.5 rad/s the depth of (x, y, z) is x·sin 0.5 + y·cos 0.5.
+    let turned = |proj| {
+        let mut e = lorenz(&[("rot", ParamValue::Float(0.5)), ("proj", ParamValue::Choice(proj))]);
+        run(&mut e, 240);
+        e
+    };
+    let (ortho, persp) = (turned(0), turned(1));
+    let p = [10.0, 20.0, 40.0];
+    let k = 100.0 / (100.0 - (10.0 * 0.5f64.sin() + 20.0 * 0.5f64.cos()));
+    let ((ou, ov), (pu, pv)) = (ortho.project(p), persp.project(p));
+    assert!((pu - ou * k).abs() < 1e-9 && (pv - ov * k).abs() < 1e-9, "turned: ({pu}, {pv}) vs {k}×({ou}, {ov})");
 }
 
 /// The main run's dot is drawn on top: in ramp mode (one pixel per cell, last
