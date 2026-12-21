@@ -3,6 +3,11 @@
 # pass, and review-gate requires docs/reviews/<branch>.md ending with
 # `Final verdict: MERGE` (the reviewer + critic loop in CLAUDE.md).
 #
+# PRs that change how the repo checks itself (CI, agent instructions, build
+# and check tooling; see .github/scripts/needs-owner-merge.sh) are left for
+# the owner to merge by hand. The script is taken from main, never from the
+# PR, so a PR cannot change the rule for itself.
+#
 # Merges made with GITHUB_TOKEN do not trigger push workflows, so this job
 # starts the Pages deploy itself.
 name: automerge
@@ -33,6 +38,10 @@ jobs:
       HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: .github/scripts
       - name: Ensure the owner-approval label exists
         run: |
           gh label create spec-change-approved --repo "$REPO" --color B60205 \
@@ -50,6 +59,31 @@ jobs:
           if [ "$draft" = "true" ]; then echo "PR #$number is a draft"; exit 0; fi
           if [ "$(jq -r .isCrossRepository <<<"$pr")" = "true" ]; then echo "PR #$number is from a fork; merge by hand"; exit 0; fi
           if [ "$head" != "$HEAD_SHA" ]; then echo "PR #$number has a newer head; a later run decides"; exit 0; fi
+          # The files API lists at most 3000 files; with more, the list may miss a
+          # gated path, so such a PR is left for the owner.
+          changed=$(gh api "repos/$REPO/pulls/$number" --jq .changed_files)
+          [[ $changed =~ ^[0-9]+$ ]] || { echo "::error::changed_files is not an integer ($changed); not merging"; exit 1; }
+          rows=$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[] | [.filename, (.previous_filename // "")] | @tsv')
+          listed=$(grep -c . <<<"$rows" || true)
+          files=$(tr '\t' '\n' <<<"$rows")
+          rc=0; owner_files=$(.github/scripts/needs-owner-merge.sh <<<"$files") || rc=$?
+          if [ "$rc" -gt 1 ]; then echo "::error::owner-merge check failed ($rc); not merging"; exit 1; fi
+          if [ "$changed" -ge 3000 ] || [ "$listed" -ne "$changed" ]; then
+            rc=0; owner_files="(the file list may be incomplete: $changed changed, $listed listed)"
+          fi
+          if [ "$rc" -eq 0 ]; then
+            echo "PR #$number changes how the repo checks itself; the owner merges it:"
+            echo "$owner_files"
+            marker="<!-- automerge:owner-merge -->"
+            if ! gh api --paginate "repos/$REPO/issues/$number/comments" --jq '.[].body' | grep -qF "$marker"; then
+              gh pr comment "$number" --repo "$REPO" --body "$marker
+          All checks passed, but this PR changes how the repo checks itself, so automerge leaves it for the owner to merge by hand. Files:
+          \`\`\`
+          $owner_files
+          \`\`\`"
+            fi
+            exit 0
+          fi
           gh pr merge "$number" --repo "$REPO" --merge --delete-branch --match-head-commit "$HEAD_SHA"
           echo "merged PR #$number"
           gh workflow run pages.yml --repo "$REPO" --ref main 2>/dev/null || echo "pages workflow not present yet"
