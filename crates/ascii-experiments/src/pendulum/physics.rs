@@ -6,11 +6,12 @@
 //! The kinetic energy couples the angles (the mass matrix depends on θ1 − θ2),
 //! so the Hamiltonian is not separable. Symplectic Euler and Störmer–Verlet
 //! are therefore implicit here; they are solved with Newton's method from an
-//! explicit predictor, and a step whose solve fails is halved (see
-//! [`implicit_split`]). That is what keeps
-//! their energy error bounded, as the spec requires.
+//! explicit predictor. Being symplectic is what keeps their energy error
+//! bounded, as the spec requires. A step whose solve fails is halved (see
+//! `implicit_split`); that is rare and slightly weakens the long-time bound
+//! on the steps that split.
 
-use ascii_contracts::requires;
+use ascii_contracts::{ensures, requires};
 use ascii_core::math::{cos, sin};
 
 /// Physical constants of one pendulum. Damping is a drag −damping·ωᵢ on each
@@ -41,6 +42,7 @@ impl State {
         State { theta1, theta2, p1: 0.0, p2: 0.0 }
     }
 
+    /// Whether every angle and momentum is finite.
     pub fn is_finite(&self) -> bool {
         [self.theta1, self.theta2, self.p1, self.p2].iter().all(|v| v.is_finite())
     }
@@ -60,6 +62,7 @@ pub enum Integrator {
 }
 
 impl Integrator {
+    /// Every scheme, explicit first.
     pub const ALL: [Integrator; 4] =
         [Integrator::Euler, Integrator::SymplecticEuler, Integrator::Verlet, Integrator::Rk4];
 
@@ -88,7 +91,7 @@ impl Integrator {
     }
 
     /// One step without splitting. The explicit schemes always succeed; the
-    /// implicit ones return `None` when a solve fails (see [`solve`]), and
+    /// implicit ones return `None` when a solve fails (see `solve`), and
     /// [`Integrator::step`] then halves the step.
     #[requires(dt.is_finite() && dt > 0.0 && sys.is_valid() && s.is_finite())]
     pub fn try_step(self, sys: &System, s: &State, dt: f64) -> Option<State> {
@@ -102,12 +105,8 @@ impl Integrator {
                     [s.p1 - dt * g[0], s.p2 - dt * g[1]]
                 })?;
                 let w = sys.dh_dp(&State { p1: p[0], p2: p[1], ..*s });
-                Some(
-                    sys.damp(
-                        State { theta1: s.theta1 + dt * w[0], theta2: s.theta2 + dt * w[1], p1: p[0], p2: p[1] },
-                        dt,
-                    ),
-                )
+                let next = State { theta1: s.theta1 + dt * w[0], theta2: s.theta2 + dt * w[1], p1: p[0], p2: p[1] };
+                next.is_finite().then(|| sys.damp(next, dt))
             }
             Integrator::Verlet => {
                 // Störmer–Verlet (generalized leapfrog), h = dt/2.
@@ -193,6 +192,8 @@ fn solve(x0: [f64; 2], guess: [f64; 2], f: impl Fn(&[f64; 2]) -> [f64; 2]) -> Op
 }
 
 impl System {
+    /// Positive, finite masses and rod lengths; finite, non-negative gravity
+    /// and damping.
     pub fn is_valid(&self) -> bool {
         let pos = |v: f64| v.is_finite() && v > 0.0;
         let nonneg = |v: f64| v.is_finite() && v >= 0.0;
@@ -265,6 +266,7 @@ impl System {
     /// The two small-angle normal modes as (ω in rad/s, θ2/θ1 shape), slow
     /// mode first: solutions of det(K − ω²·M(0)) = 0.
     #[requires(self.is_valid() && self.g > 0.0)]
+    #[ensures(|m: &[(f64, f64); 2]| m.iter().all(|(w, r)| w.is_finite() && *w > 0.0 && r.is_finite()) && m[0].0 <= m[1].0)]
     pub fn normal_modes(&self) -> [(f64, f64); 2] {
         let (a, b, c) = self.abc();
         let (k1, k2) = ((self.m1 + self.m2) * self.g * self.l1, self.m2 * self.g * self.l2);

@@ -54,6 +54,7 @@ crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::momenta :: ensures :: 
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::try_step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: System::normal_modes :: requires :: self . is_valid () && self . g > 0.0
+crates/ascii-experiments/src/pendulum/physics.rs :: System::normal_modes :: ensures :: | m : & [(f64 , f64) ; 2] | m . iter () . all (| (w , r) | w . is_finite () && * w > 0.0 && r . is_finite ()) && m [0] . 0 <= m [1] . 0
 crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
@@ -131,6 +132,7 @@ ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-co
 a08c22d8e4e9362370919fbe5d4665e80560461ab267bd67ddb24bf5357081d0 crates/ascii-experiments/src/pendulum/checks.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
+f1ff6f93dcf5ebb0566f6fb1b0df923e1beb30c0977fe7669e2167dac2dd86c1 crates/ascii-experiments/tests/pendulum_details.rs
 c37e7473469c91e3669efd0e70e0a3fc8b26f1ddfab86a468e7962fb7aa2f28b crates/ascii-experiments/tests/pendulum_physics.rs
 313d7581489566c081ef765b30457a98e5c699b134e49c5446f0f7b35a213775 crates/ascii-render/tests/render_spec.rs
 f494d6b0364fcf988b34afe82493129a53e5189a15b07d362c6f0e54d2e673f2 crates/ascii-web/tests/web_page.rs

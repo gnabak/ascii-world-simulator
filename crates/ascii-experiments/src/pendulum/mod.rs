@@ -131,7 +131,8 @@ pub static META: ExperimentMeta = ExperimentMeta {
 const ROD: Rgb = Rgb::new(200, 205, 214);
 const BOB1: Rgb = Rgb::new(120, 220, 170);
 const BOB2: Rgb = Rgb::new(255, 170, 90);
-const GHOSTS: [Rgb; 4] =
+/// Ghost colours, in order.
+pub const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 140, 200), Rgb::new(170, 120, 190), Rgb::new(110, 160, 160), Rgb::new(160, 150, 110)];
 
 /// One pendulum: its state, and whether it blew up (then it stays frozen).
@@ -171,6 +172,18 @@ impl Pendulum {
         let mut e = Pendulum::empty();
         e.reset(&ParamValues::defaults(PARAMS), 0);
         Box::new(e)
+    }
+
+    /// A pendulum reset to `params`.
+    pub fn new(params: &ParamValues) -> Pendulum {
+        let mut e = Pendulum::empty();
+        e.reset(params, 0);
+        e
+    }
+
+    /// Points in the main run's trail (one per tick, at most [`TRAIL`]).
+    pub fn trail_len(&self) -> usize {
+        self.trail.len()
     }
 
     pub(crate) fn empty() -> Pendulum {
