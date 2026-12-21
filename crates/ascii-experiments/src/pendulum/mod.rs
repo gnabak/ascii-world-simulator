@@ -9,8 +9,8 @@
 //!
 //! Comparison mode (`versus`) splits the screen: the same start under two
 //! integrators, `method` on the left and `versus` on the right, without
-//! ghosts. The HUD then adds the right side's energy drift, and `gap` is the
-//! angle gap between the two sides.
+//! ghosts. The HUD then shows each side's energy drift, and `gap` is the angle
+//! gap between the two sides.
 
 pub mod checks;
 pub mod physics;
@@ -32,7 +32,10 @@ pub const METHODS: [(&str, Integrator); 4] = [
     ("euler", Integrator::Euler),
 ];
 
-/// HUD names of the right side's energy drift, in the order of [`METHODS`].
+/// HUD names of each side's energy drift in comparison mode, in the order of
+/// [`METHODS`].
+const LEFT_DRIFT: [&str; 4] =
+    ["left (rk4) drift", "left (verlet) drift", "left (symplectic-euler) drift", "left (euler) drift"];
 const RIGHT_DRIFT: [&str; 4] =
     ["right (rk4) drift", "right (verlet) drift", "right (symplectic-euler) drift", "right (euler) drift"];
 
@@ -180,6 +183,9 @@ pub struct Pendulum {
     runs: Vec<Run>,
     /// Main run's energy when the run (or the constants) last changed.
     e0: f64,
+    /// The same for the right side in comparison mode, otherwise 0. After a
+    /// live change the two sides no longer have equal energies.
+    right_e0: f64,
     /// Lower bob of the main run, oldest first, in metres.
     trail: VecDeque<(f64, f64)>,
     /// The right side's trail in comparison mode, otherwise empty.
@@ -223,6 +229,7 @@ impl Pendulum {
             versus: None,
             runs: vec![Run { s: State::at_rest(0.0, 0.0), diverged: false }],
             e0: 0.0,
+            right_e0: 0.0,
             trail: VecDeque::new(),
             right_trail: VecDeque::new(),
             params,
@@ -263,17 +270,23 @@ impl Pendulum {
     /// Energy now against the start, as a percentage of the start energy (or
     /// of a millionth of the system's energy scale, near zero energy).
     pub fn drift_percent(&self) -> f64 {
-        self.drift_of(&self.main())
+        self.drift_of(&self.main(), self.e0)
     }
 
     /// The right side's energy drift in comparison mode, as in
-    /// [`Pendulum::drift_percent`]. Both sides start with the same energy.
+    /// [`Pendulum::drift_percent`] but against its own start.
     pub fn right_drift_percent(&self) -> Option<f64> {
-        self.versus.map(|_| self.drift_of(&self.runs[1].s))
+        self.versus.map(|_| self.drift_of(&self.runs[1].s, self.right_e0))
     }
 
-    fn drift_of(&self, s: &State) -> f64 {
-        (self.sys.energy(s) - self.e0) / self.e0.abs().max(1e-6 * self.energy_scale()) * 100.0
+    /// Measure energy drift from the current states on.
+    fn rebase(&mut self) {
+        self.e0 = self.energy();
+        self.right_e0 = if self.versus.is_some() { self.sys.energy(&self.runs[1].s) } else { 0.0 };
+    }
+
+    fn drift_of(&self, s: &State, e0: f64) -> f64 {
+        (self.sys.energy(s) - e0) / e0.abs().max(1e-6 * self.energy_scale()) * 100.0
     }
 
     /// Largest angle difference (rad, wrapped to [0, π]) between the main run
@@ -387,7 +400,7 @@ impl Experiment for Pendulum {
         let (ghosts, nudge) = if self.versus.is_some() { (1, 0.0) } else { (ghosts, nudge) };
         self.runs =
             (0..=ghosts).map(|k| Run { s: State::at_rest(a1 + k as f64 * nudge, a2), diverged: false }).collect();
-        self.e0 = self.energy();
+        self.rebase();
         self.trail.clear();
         self.right_trail.clear();
     }
@@ -399,6 +412,8 @@ impl Experiment for Pendulum {
             // A comparison is of the same start, so changing either
             // integrator begins it again.
             "method" if self.versus.is_some() => self.reset(&next, 0),
+            // No ghosts to change while comparing: kept for afterwards.
+            "ghosts" | "nudge" if self.versus.is_some() => self.params = next,
             // Constants and the integrator change live: angles and angular
             // velocities carry over, energy drift restarts from here.
             "m1" | "m2" | "l1" | "l2" | "g" | "d" | "method" => {
@@ -420,7 +435,7 @@ impl Experiment for Pendulum {
                 self.params = next;
                 self.sys = new_sys;
                 self.how = METHODS[self.params.choice("method").min(METHODS.len() - 1)].1;
-                self.e0 = self.energy();
+                self.rebase();
             }
             // Start angles, ghosts and the comparison define a new start.
             _ => self.reset(&next, 0),
@@ -433,12 +448,14 @@ impl Experiment for Pendulum {
     /// system's energy scale (explicit Euler can do this), freezes instead;
     /// it stays frozen through live changes until the run restarts.
     fn step(&mut self, dt: f64) {
-        let limit = 1e3 * self.energy_scale().max(self.e0.abs());
+        let limit = |e0: f64| 1e3 * self.energy_scale().max(e0.abs());
+        let (main_limit, right_limit) = (limit(self.e0), limit(self.right_e0));
         let n = self.substeps();
         let h = dt / n as f64;
-        let right = self.versus.map_or(self.how, |i| METHODS[i].1);
+        let left = (self.how, main_limit);
+        let right = self.versus.map_or(left, |i| (METHODS[i].1, right_limit));
         for (i, r) in self.runs.iter_mut().enumerate().filter(|(_, r)| !r.diverged) {
-            let how = if i == 1 { right } else { self.how };
+            let (how, limit) = if i == 1 { right } else { left };
             for _ in 0..n {
                 let next = how.step(&self.sys, &r.s, h);
                 if next.is_finite() && self.sys.energy(&next).abs() <= limit {
@@ -484,14 +501,20 @@ impl Experiment for Pendulum {
     }
 
     fn metrics(&self) -> Vec<Metric> {
-        let mut m = vec![
-            Metric { name: "energy", value: self.energy(), unit: "J" },
-            Metric { name: "drift", value: self.drift_percent(), unit: "%" },
-            Metric { name: "gap", value: self.gap(), unit: "rad" },
-        ];
-        if let (Some(i), Some(drift)) = (self.versus, self.right_drift_percent()) {
-            m.push(Metric { name: RIGHT_DRIFT[i], value: drift, unit: "%" });
-        }
+        let mut m = match (self.versus, self.right_drift_percent()) {
+            (Some(right), Some(drift)) => {
+                let left = self.params.choice("method").min(METHODS.len() - 1);
+                vec![
+                    Metric { name: LEFT_DRIFT[left], value: self.drift_percent(), unit: "%" },
+                    Metric { name: RIGHT_DRIFT[right], value: drift, unit: "%" },
+                ]
+            }
+            _ => vec![
+                Metric { name: "energy", value: self.energy(), unit: "J" },
+                Metric { name: "drift", value: self.drift_percent(), unit: "%" },
+            ],
+        };
+        m.push(Metric { name: "gap", value: self.gap(), unit: "rad" });
         if self.substeps() > 1 {
             m.push(Metric { name: "substeps", value: self.substeps() as f64, unit: "" });
         }
@@ -507,6 +530,9 @@ impl Experiment for Pendulum {
         for r in &self.runs {
             v.extend([r.s.theta1, r.s.theta2, r.s.p1, r.s.p2, if r.diverged { 1.0 } else { 0.0 }]);
         }
+        if self.versus.is_some() {
+            v.push(self.right_e0);
+        }
         v
     }
 
@@ -515,6 +541,7 @@ impl Experiment for Pendulum {
             && (1..=MAX_GHOSTS + 1).contains(&self.runs.len())
             && self.runs.iter().all(|r| r.s.is_finite())
             && self.e0.is_finite()
+            && self.right_e0.is_finite()
             && self.trail.len() <= TRAIL
             && self.right_trail.len() == if self.versus.is_some() { self.trail.len() } else { 0 }
             && self.trail.iter().chain(&self.right_trail).all(|(x, y)| x.is_finite() && y.is_finite())

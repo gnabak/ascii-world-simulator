@@ -52,13 +52,67 @@ fn each_side_is_the_run_its_integrator_gives_alone() {
     }
 }
 
+/// The same holds after a live change of any physical constant: both drifts
+/// start again from 0, each against its own energy, although the sides have
+/// drifted apart by then.
+#[test]
+fn a_live_change_of_a_constant_treats_each_side_as_if_alone() {
+    let choice = ParamValue::Choice;
+    for (left, right) in [(0, 3), (3, 0)] {
+        for (key, v) in [("g", 5.0), ("d", 0.1), ("m1", 1.5), ("m2", 2.0), ("l1", 1.5), ("l2", 0.7)] {
+            let mut both = pendulum(&[("method", choice(left)), ("versus", choice(right + 1))]);
+            let mut alone = [left, right].map(|m| pendulum(&[("method", choice(m))]));
+            run(&mut both, 3600);
+            both.set_param(key, ParamValue::Float(v)).unwrap();
+            for e in &mut alone {
+                run(e, 3600);
+                e.set_param(key, ParamValue::Float(v)).unwrap();
+            }
+            assert!(both.invariant(), "{key}: the trails no longer match");
+            assert_eq!((both.drift_percent(), both.right_drift_percent()), (0.0, Some(0.0)), "{key}");
+            run(&mut both, 1200);
+            alone.iter_mut().for_each(|e| run(e, 1200));
+            let what = format!("{key}, {} against {}", METHODS[left].0, METHODS[right].0);
+            assert_eq!(
+                both.runs().map(bits).collect::<Vec<_>>(),
+                [bits(alone[0].main()), bits(alone[1].main())],
+                "{what}"
+            );
+            assert_eq!(both.drift_percent(), alone[0].drift_percent(), "{what}");
+            assert_eq!(both.right_drift_percent(), Some(alone[1].drift_percent()), "{what}");
+        }
+    }
+}
+
+/// The freeze limit is each side's own too: with gravity switched off while
+/// the left side happens to have little energy, the right side keeps going
+/// exactly when it would alone.
+#[test]
+fn each_side_freezes_only_when_it_would_alone() {
+    let f = ParamValue::Float;
+    for ticks in (6980..7100).step_by(6) {
+        let start = [("a1", f(30.0)), ("a2", f(30.0))];
+        let mut both = pendulum(&[start[0], start[1], ("versus", ParamValue::Choice(4))]);
+        let mut alone =
+            pendulum(&[start[0], start[1], ("method", ParamValue::Choice(3)), ("ghosts", ParamValue::Int(0))]);
+        for e in [&mut both, &mut alone] {
+            run(e, ticks);
+            e.set_param("g", f(0.0)).unwrap();
+            run(e, 480);
+        }
+        assert_eq!(both.runs().map(bits).nth(1), Some(bits(alone.main())), "g off after {ticks} ticks");
+        assert_eq!(both.diverged(), alone.diverged(), "g off after {ticks} ticks");
+    }
+}
+
 /// Each half of the picture is that run drawn alone in a raster half as wide,
-/// apart from the dividing column.
+/// brightness and colour, with a dividing line down the right half's first
+/// column.
 #[test]
 fn each_half_shows_its_own_run() {
     let choice = ParamValue::Choice;
     let w = META.world;
-    for (width, height) in [(160, 96), (81, 97), (60, 96)] {
+    for (width, height, aspect) in [(160, 96, 1.0), (81, 97, 1.0), (160, 48, 0.5), (60, 96, 1.7)] {
         let mut both = pendulum(&[("versus", choice(4))]);
         let alone = [0, 3].map(|m| {
             let mut e = pendulum(&[("method", choice(m)), ("ghosts", ParamValue::Int(0))]);
@@ -67,7 +121,7 @@ fn each_half_shows_its_own_run() {
         });
         run(&mut both, 3000);
         let half = width / 2;
-        let fit = |px| View::fit(w.x_min, w.x_max, w.y_min, w.y_max, px, height, 1.0);
+        let fit = |px| View::fit(w.x_min, w.x_max, w.y_min, w.y_max, px, height, aspect);
         let mut raster = Raster::new(width, height);
         both.draw(&mut raster, &fit(width));
         for (side, e) in alone.iter().enumerate() {
@@ -77,10 +131,16 @@ fn each_half_shows_its_own_run() {
             for y in 0..height {
                 for x in 0..half {
                     if at + x == width - half {
+                        assert!(raster.get(at + x, y) >= 0.5, "{width}x{height}: no divider at row {y}");
                         continue;
                     }
+                    let colours = (raster.color_at(at + x, y), want.color_at(x, y));
                     let (got, want) = (raster.get(at + x, y), want.get(x, y));
                     assert!((got - want).abs() < 1e-3, "{width}x{height} side {side} ({x}, {y}): {got} vs {want}");
+                    assert!(
+                        want < 1e-3 || colours.0 == colours.1,
+                        "{width}x{height} side {side} ({x}, {y}): {colours:?}"
+                    );
                 }
             }
         }
@@ -95,15 +155,22 @@ fn the_hud_shows_eulers_energy_gain_next_to_rk4() {
     run(&mut e, 15 * 240);
     let m = e.metrics();
     let value = |name: &str| m.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no `{name}`")).value;
-    assert!(value("drift").abs() < 0.01, "rk4 drift {}", value("drift"));
+    assert!(value("left (rk4) drift").abs() < 0.01, "rk4 drift {}", value("left (rk4) drift"));
     assert!(value("right (euler) drift") > 5.0, "euler drift {}", value("right (euler) drift"));
-    let off = pendulum(&[]);
-    assert!(off.metrics().iter().all(|m| !m.name.starts_with("right")), "right side shown with comparison off");
-    assert_eq!(off.right_drift_percent(), None);
+    let [a, b] = [0, 1].map(|i| e.runs().nth(i).unwrap());
+    let apart = |x: f64, y: f64| {
+        let d = (x - y).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d)
+    };
+    let gap = apart(a.theta1, b.theta1).max(apart(a.theta2, b.theta2));
+    assert!(gap > 0.1 && (value("gap") - gap).abs() < 1e-12, "gap {} but the sides are {gap} apart", value("gap"));
+    let off: Vec<_> = pendulum(&[]).metrics().iter().map(|m| m.name).collect();
+    assert_eq!(off, ["energy", "drift", "gap"], "comparison off");
+    assert_eq!(pendulum(&[]).right_drift_percent(), None);
 }
 
 /// Both sides start alike whatever the ghost settings, and changing either
-/// integrator starts them again; a physical constant changes both live.
+/// integrator starts them again.
 #[test]
 fn both_sides_start_alike_and_restart_with_either_integrator() {
     let mut e = pendulum(&[
@@ -117,16 +184,17 @@ fn both_sides_start_alike_and_restart_with_either_integrator() {
         assert_eq!(r[0], r[1], "{what}");
     };
     alike(&e, "start");
-    for (key, v) in [("versus", 3), ("method", 1), ("nudge", 0)] {
+    for (key, v) in [("versus", 3), ("method", 1)] {
         run(&mut e, 500);
         e.set_param(key, ParamValue::Choice(v)).unwrap();
         alike(&e, key);
     }
+    // The ghost settings are kept for later and disturb nothing now.
     run(&mut e, 500);
-    let before: Vec<_> = e.runs().map(bits).collect();
-    e.set_param("g", ParamValue::Float(5.0)).unwrap();
-    assert_eq!(e.runs().map(bits).collect::<Vec<_>>(), before, "a live change of g moved a side");
-    assert!(e.invariant());
+    let before = (e.state(), e.trail_len());
+    e.set_param("ghosts", ParamValue::Int(4)).unwrap();
+    e.set_param("nudge", ParamValue::Choice(0)).unwrap();
+    assert_eq!((e.state(), e.trail_len()), before, "a ghost setting disturbed the comparison");
     e.set_param("versus", ParamValue::Choice(0)).unwrap();
-    assert_eq!((e.runs().count(), e.ghost_count()), (6, 5), "ghosts back when the comparison ends");
+    assert_eq!((e.runs().count(), e.ghost_count()), (5, 4), "ghosts back when the comparison ends");
 }
