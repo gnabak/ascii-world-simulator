@@ -82,7 +82,12 @@ impl Raster {
         (px < self.width && py < self.height).then(|| self.intensity[py * self.width + px])
     }
 
-    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1).
+    /// Anti-aliased line (Xiaolin Wu) from (x0, y0) to (x1, y1). The end
+    /// columns are rounded, so where the end with the larger coordinate (the
+    /// right end, or the lower end of a steep line) sits on a pixel edge, the
+    /// line lights one column past it. That is intended: chained segments
+    /// (trails) share and light twice their joint column, which keeps them
+    /// visible.
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]
@@ -100,6 +105,10 @@ impl Raster {
         let (x0, y0, x1, y1) = if x0 > x1 { (x1, y1, x0, y0) } else { (x0, y0, x1, y1) };
         let dx = x1 - x0;
         let gradient = if dx.abs() < 1e-12 { 0.0 } else { (y1 - y0) / dx };
+        // End columns are rounded, so a line lights the column nearest each
+        // end even past it. Chained segments (trails) then light every joint
+        // twice, which keeps them above the encoders' 0.5 threshold where Wu
+        // splits a line's brightness between two rows.
         let xs = x0.round() as i64;
         let xe = x1.round() as i64;
         for xi in xs..=xe {
@@ -120,52 +129,28 @@ impl Raster {
     }
 
     /// Filled disc, brightest at the centre and `edge` times as bright at the rim.
+    /// A disc too small to cover any pixel centre still lights the pixel
+    /// containing its centre.
     #[requires(cx.is_finite() && cy.is_finite() && r.is_finite() && r >= 0.0)]
     #[requires(value.is_finite() && value >= 0.0 && (0.0..=1.0).contains(&edge))]
     #[ensures(|_: &()| self.invariant())]
     pub fn disc(&mut self, cx: f64, cy: f64, r: f64, value: f32, edge: f32, color: Option<Rgb>) {
-        if r <= 0.0 {
-            self.plot(cx, cy, value, color);
-            return;
-        }
-        let x_lo = (cx - r).floor().max(0.0);
-        let y_lo = (cy - r).floor().max(0.0);
-        let x_hi = (cx + r).ceil().min(self.width as f64);
-        let y_hi = (cy + r).ceil().min(self.height as f64);
-        if x_lo >= x_hi || y_lo >= y_hi {
-            return;
-        }
-        for py in y_lo as usize..y_hi as usize {
-            for px in x_lo as usize..x_hi as usize {
-                let dx = px as f64 + 0.5 - cx;
-                let dy = py as f64 + 0.5 - cy;
-                let d = (dx * dx + dy * dy).sqrt() / r;
-                if d <= 1.0 {
-                    let w = 1.0 - (1.0 - edge) * d as f32;
-                    self.add(px, py, value * w, color);
-                }
-            }
-        }
+        self.ellipse(cx, cy, r, r, value, edge, color);
     }
 
     /// Filled ellipse with radii `rx`, `ry` in pixels, shaded like [`Raster::disc`].
-    /// Use it to draw world-space circles when pixels are not square.
+    /// Use it to draw world-space circles when pixels are not square. Like a
+    /// disc, it lights at least the pixel containing its centre.
     #[allow(clippy::too_many_arguments)]
     #[requires(cx.is_finite() && cy.is_finite() && rx.is_finite() && ry.is_finite() && rx >= 0.0 && ry >= 0.0)]
     #[requires(value.is_finite() && value >= 0.0 && (0.0..=1.0).contains(&edge))]
     #[ensures(|_: &()| self.invariant())]
     pub fn ellipse(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, value: f32, edge: f32, color: Option<Rgb>) {
-        if rx <= 0.0 || ry <= 0.0 {
-            self.plot(cx, cy, value, color);
-            return;
-        }
         let x_lo = (cx - rx).floor().max(0.0);
         let y_lo = (cy - ry).floor().max(0.0);
         let x_hi = (cx + rx).ceil().min(self.width as f64);
         let y_hi = (cy + ry).ceil().min(self.height as f64);
-        if x_lo >= x_hi || y_lo >= y_hi {
-            return;
-        }
+        let mut lit = false;
         for py in y_lo as usize..y_hi as usize {
             for px in x_lo as usize..x_hi as usize {
                 let dx = (px as f64 + 0.5 - cx) / rx;
@@ -174,8 +159,12 @@ impl Raster {
                 if d <= 1.0 {
                     let w = 1.0 - (1.0 - edge) * d as f32;
                     self.add(px, py, value * w, color);
+                    lit = true;
                 }
             }
+        }
+        if !lit {
+            self.plot(cx, cy, value, color);
         }
     }
 
@@ -208,6 +197,9 @@ impl Raster {
 /// nothing is left.
 fn clip_segment(x0: &mut f64, y0: &mut f64, x1: &mut f64, y1: &mut f64, lo: f64, hi: f64) -> bool {
     let (dx, dy) = (*x1 - *x0, *y1 - *y0);
+    if !(dx.is_finite() && dy.is_finite()) {
+        return clip_halves(x0, y0, x1, y1, lo, hi);
+    }
     let mut t0: f64 = 0.0;
     let mut t1: f64 = 1.0;
     for (p, q) in [(-dx, *x0 - lo), (dx, hi - *x0), (-dy, *y0 - lo), (dy, hi - *y0)] {
@@ -232,5 +224,33 @@ fn clip_segment(x0: &mut f64, y0: &mut f64, x1: &mut f64, y1: &mut f64, lo: f64,
     *y0 = oy + t0 * dy;
     *x1 = ox + t1 * dx;
     *y1 = oy + t1 * dy;
+    true
+}
+
+/// [`clip_segment`] for segments whose extent overflows `f64` (endpoints near
+/// ±`f64::MAX`): the segment is midpoint m plus s times half-extent h for s in
+/// [-1, 1], and m and h stay finite. The result is never NaN, but where the
+/// midpoint is astronomically far from the clip square, cancellation in
+/// m + s·h loses the clipped endpoints and nothing is drawn. `View::to_px`
+/// bounds its output, so experiments never draw such lines.
+fn clip_halves(x0: &mut f64, y0: &mut f64, x1: &mut f64, y1: &mut f64, lo: f64, hi: f64) -> bool {
+    let (mx, my) = (*x0 * 0.5 + *x1 * 0.5, *y0 * 0.5 + *y1 * 0.5);
+    let (hx, hy) = (*x1 * 0.5 - *x0 * 0.5, *y1 * 0.5 - *y0 * 0.5);
+    let (mut s0, mut s1): (f64, f64) = (-1.0, 1.0);
+    for (p, q) in [(-hx, mx - lo), (hx, hi - mx), (-hy, my - lo), (hy, hi - my)] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else if p < 0.0 {
+            s0 = s0.max(q / p);
+        } else {
+            s1 = s1.min(q / p);
+        }
+    }
+    if s0 > s1 {
+        return false;
+    }
+    (*x0, *y0, *x1, *y1) = (mx + s0 * hx, my + s0 * hy, mx + s1 * hx, my + s1 * hy);
     true
 }
