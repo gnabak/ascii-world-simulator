@@ -30,8 +30,16 @@ pub const MAX_TRAIL: usize = 6000;
 /// over 10,000 time units); (1, 1, 1) dips to z = 0.96.
 pub const START: [f64; 3] = [1.0, 1.0, 20.0];
 
-/// Height drawn at the middle of the screen.
+/// Height drawn at the middle of the screen (before scaling with ρ).
 const Z_MID: f64 = 25.0;
+
+/// ρ at which the default view was sized; above it the view zooms out.
+const RHO_VIEW: f64 = 28.0;
+
+/// Lorenz's equations.
+fn lorenz_f(sigma: f64, rho: f64, beta: f64, p: &[f64; 3]) -> [f64; 3] {
+    [sigma * (p[1] - p[0]), p[0] * (rho - p[2]) - p[1], p[0] * p[1] - beta * p[2]]
+}
 
 /// Camera distance for the perspective projection (world units).
 const CAMERA: f64 = 100.0;
@@ -113,7 +121,7 @@ pub static META: ExperimentMeta = ExperimentMeta {
 };
 
 const HEAD: Rgb = Rgb::new(240, 240, 240);
-const GHOSTS: [Rgb; 4] =
+pub(crate) const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 170, 255), Rgb::new(230, 120, 200), Rgb::new(120, 220, 170), Rgb::new(240, 220, 110)];
 
 #[derive(Clone, Copy, Debug)]
@@ -200,13 +208,22 @@ impl Lorenz {
         let m = self.main();
         let d = self.runs[1..]
             .iter()
-            .map(|r| ((r.p[0] - m[0]).powi(2) + (r.p[1] - m[1]).powi(2) + (r.p[2] - m[2]).powi(2)).sqrt())
+            .map(|r| {
+                let d = [r.p[0] - m[0], r.p[1] - m[1], r.p[2] - m[2]];
+                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+            })
             .fold(f64::INFINITY, f64::min);
         if d.is_infinite() { f64::NAN } else { log10(d.max(1e-300)) }
     }
 
     fn derivative(&self, p: &[f64; 3]) -> [f64; 3] {
-        [self.sigma * (p[1] - p[0]), p[0] * (self.rho - p[2]) - p[1], p[0] * p[1] - self.beta * p[2]]
+        lorenz_f(self.sigma, self.rho, self.beta, p)
+    }
+
+    /// Points kept in the trail (one per tick, at most `trail` time units
+    /// and [`MAX_TRAIL`]).
+    pub fn trail_len(&self) -> usize {
+        self.trail.len()
     }
 
     fn speed(&self, p: &[f64; 3]) -> f64 {
@@ -214,11 +231,17 @@ impl Lorenz {
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     }
 
-    /// Screen-plane world coordinates of a point: rotated about the vertical
-    /// axis by the current angle, z centred on 25, and with the perspective
-    /// projection scaled by depth.
+    /// Screen-plane world coordinates of a point. The attractor grows with ρ,
+    /// so the point is first scaled by 1 / max(1, (ρ − 1) / 27): the view is
+    /// the one sized for ρ = 28 and zooms out above it (the HUD keeps the
+    /// true x, y, z). Then it is rotated about the vertical axis by the
+    /// current angle, z is centred, and the perspective projection scales by
+    /// depth. Turning about z means the two wings line up edge-on twice per
+    /// turn, as on any turntable.
     #[ensures(|r: &(f64, f64)| r.0.is_finite() && r.1.is_finite())]
     pub fn project(&self, p: [f64; 3]) -> (f64, f64) {
+        let k = 1.0 / ((self.rho - 1.0) / (RHO_VIEW - 1.0)).max(1.0);
+        let p = [p[0] * k, p[1] * k, p[2] * k];
         let (s, c) = (sin(self.angle), cos(self.angle));
         let u = p[0] * c - p[1] * s;
         let depth = p[0] * s + p[1] * c;
@@ -277,12 +300,13 @@ impl Experiment for Lorenz {
     }
 
     /// Advances every run by `dt` × time scale of simulated time with RK4. A
-    /// run that leaves |coordinate| ≤ 10⁶ or goes non-finite freezes (a
-    /// safety net: within the parameter ranges none does).
+    /// run that leaves |coordinate| ≤ 10⁶ or goes non-finite freezes. This is
+    /// a safety net only: within the parameter ranges no run gets there, so no
+    /// check exercises it.
     fn step(&mut self, dt: f64) {
         let h = dt * self.params.float("timescale");
         let (sigma, rho, beta) = (self.sigma, self.rho, self.beta);
-        let f = |p: &[f64; 3]| [sigma * (p[1] - p[0]), p[0] * (rho - p[2]) - p[1], p[0] * p[1] - beta * p[2]];
+        let f = |p: &[f64; 3]| lorenz_f(sigma, rho, beta, p);
         for r in self.runs.iter_mut().filter(|r| !r.diverged) {
             let next = rk4(&r.p, h, f);
             if next.iter().all(|v| v.is_finite() && v.abs() <= 1e6) {
@@ -314,9 +338,11 @@ impl Experiment for Lorenz {
             let (pa, pb) = (px(a.p), px(b.p));
             raster.line(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(self.color(b, age)));
         }
+        // At least 0.75 px across each way, so a dot always lights its own
+        // pixel even where a cell is several world units tall (ramp mode).
         let dot = |raster: &mut Raster, p: [f64; 3], r: f64, c: Rgb| {
             let (x, y) = px(p);
-            raster.ellipse(x, y, r * view.scale_x(), r * view.scale_y(), 1.0, 0.8, Some(c));
+            raster.ellipse(x, y, (r * view.scale_x()).max(0.75), (r * view.scale_y()).max(0.75), 1.0, 0.8, Some(c));
         };
         for (i, r) in self.runs[1..].iter().enumerate() {
             dot(raster, r.p, 0.6, GHOSTS[i % GHOSTS.len()]);

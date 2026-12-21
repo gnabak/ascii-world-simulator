@@ -2,8 +2,9 @@
 //! Lorenz attractor / Acceptance"), run through the experiment itself.
 //! Protected by `contracts.lock`.
 
-use super::{Lorenz, META, PARAMS};
+use super::{GHOSTS, Lorenz, META, PARAMS};
 use crate::check::{Check, CheckResult, ensure};
+use ascii_core::math::log10;
 use ascii_core::{Experiment, ParamValue, ParamValues};
 use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_per_cell};
 
@@ -13,6 +14,9 @@ pub static CHECKS: &[Check] = &[
         run: bounded,
     },
     Check { name: "with ρ = 0.5 the trajectory decays to the origin", run: decays },
+    Check { name: "at ρ = 50 the view zooms out so the whole attractor stays on screen", run: fits_at_high_rho },
+    Check { name: "the trail keeps the last `trail` time units", run: trail_length },
+    Check { name: "ghost dots are drawn once the ghosts separate", run: ghosts_drawn },
     Check {
         name: "separation from the nearest ghost grows roughly exponentially from 1e-8, then levels off at the attractor's size",
         run: separation,
@@ -48,7 +52,10 @@ fn f(v: f64) -> ParamValue {
 }
 
 fn bounded() -> CheckResult {
-    // The fastest time scale: the trajectory is the same curve, in fewer ticks.
+    // At time scale 2 (1/120 per tick) for speed. A different step gives a
+    // different chaotic trajectory, but on the same attractor and inside the
+    // same box; at time scale 1 the run stays within |x| ≤ 19.3, |y| ≤ 26.6,
+    // 2.0 ≤ z ≤ 47.2 (measured in review).
     let mut e = lorenz(&[("timescale", f(2.0)), ("ghosts", ParamValue::Int(0))]);
     let mut t = 0usize;
     while e.time() < 10_000.0 {
@@ -125,6 +132,12 @@ fn lobes() -> CheckResult {
             let (u, v) = e.project([x, x, e.rho() - 1.0]);
             let (px, py) = view.to_px(u, v);
             let (col, row) = ((px / pw as f64) as i64, (py / ph as f64) as i64);
+            ensure((0..80).contains(&col) && (0..24).contains(&row), || {
+                format!("{}: {side} lobe centre off screen", mode.name())
+            })?;
+            ensure(grid.get(col as usize, row as usize).ch == ' ', || {
+                format!("{}: the {side} lobe's fixed point at ({col}, {row}) is filled, not a hole", mode.name())
+            })?;
             for (dc, dr, reach, dir) in [(-1, 0, 12, "left"), (1, 0, 12, "right"), (0, -1, 6, "up"), (0, 1, 6, "down")]
             {
                 let hit = (1..=reach).any(|k| {
@@ -148,6 +161,24 @@ fn start_and_hud() -> CheckResult {
             let want = [m[0] + k as f64 * offset, m[1], m[2]];
             ensure(g == want, || format!("offset {offset:e}: ghost {k} starts at {g:?}, not {want:?}"))?;
         }
+    }
+    // `sep` is the nearest ghost, which after the ghosts separate is often
+    // not ghost 1.
+    let mut e = lorenz(&[("nudge", ParamValue::Choice(4)), ("ghosts", ParamValue::Int(3))]);
+    while e.time() < 30.0 {
+        e.step(META.dt);
+        let m = e.main();
+        let nearest = e
+            .runs()
+            .skip(1)
+            .map(|g| {
+                ((g[0] - m[0]) * (g[0] - m[0]) + (g[1] - m[1]) * (g[1] - m[1]) + (g[2] - m[2]) * (g[2] - m[2])).sqrt()
+            })
+            .fold(f64::INFINITY, f64::min);
+        let sep = e.metrics().iter().find(|q| q.name == "sep").map(|q| q.value);
+        ensure(sep.is_some_and(|s| (s - log10(nearest)).abs() < 1e-9), || {
+            format!("t {:.3}: HUD sep {sep:?}, nearest ghost 10^{:.6}", e.time(), log10(nearest))
+        })?;
     }
     let mut e = lorenz(&[]);
     for _ in 0..100 {
@@ -203,12 +234,26 @@ fn time_scale() -> CheckResult {
             format!("time scale {scale}: {} time units after 240 ticks", e.time())
         })?;
     }
-    Ok(())
+    // Changed mid-run: time keeps adding up and the runs carry on.
+    let mut e = lorenz(&[]);
+    for _ in 0..240 {
+        e.step(META.dt);
+    }
+    let before: Vec<[f64; 3]> = e.runs().collect();
+    e.set_param("timescale", f(2.0)).map_err(|err| format!("timescale: {err}"))?;
+    ensure(e.runs().eq(before.iter().copied()) && (e.time() - 1.0).abs() < 1e-9, || {
+        "changing the time scale restarted the run".into()
+    })?;
+    for _ in 0..240 {
+        e.step(META.dt);
+    }
+    ensure((e.time() - 3.0).abs() < 1e-9, || format!("1 s at scale 1 then 1 s at scale 2 gave {} time units", e.time()))
 }
 
 fn display_does_its_job() -> CheckResult {
-    // Rotation: after 1 s at 0.5 rad/s a point on the x axis has turned 0.5 rad.
-    let mut e = lorenz(&[("rot", f(0.5))]);
+    // Rotation: after 1 s at 0.5 rad/s a point on the x axis has turned 0.5
+    // rad, whatever the time scale (rotation runs in real time).
+    let mut e = lorenz(&[("rot", f(0.5)), ("timescale", f(2.0))]);
     for _ in 0..240 {
         e.step(META.dt);
     }
@@ -242,4 +287,68 @@ fn display_does_its_job() -> CheckResult {
         grid.cells().iter().map(|c| c.fg).collect()
     };
     ensure(colours(0) != colours(1), || "colouring by z and by speed draw the same".into())
+}
+
+fn fits_at_high_rho() -> CheckResult {
+    let w = META.world;
+    for beta in [8.0 / 3.0, 5.0] {
+        let mut e = lorenz(&[
+            ("rho", f(50.0)),
+            ("beta", f(beta)),
+            ("rot", f(1.0)),
+            ("timescale", f(2.0)),
+            ("ghosts", ParamValue::Int(0)),
+        ]);
+        while e.time() < 120.0 {
+            e.step(META.dt);
+            if e.time() < 20.0 {
+                continue;
+            }
+            let (u, v) = e.project(e.main());
+            ensure((w.x_min..=w.x_max).contains(&u) && (w.y_min..=w.y_max).contains(&v), || {
+                format!("ρ 50, β {beta:.3}: {:?} projects to ({u:.2}, {v:.2}), off screen", e.main())
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn trail_length() -> CheckResult {
+    let mut lens = Vec::new();
+    for trail in [1.0, 8.0] {
+        let mut e = lorenz(&[("trail", f(trail))]);
+        for _ in 0..3000 {
+            e.step(META.dt);
+        }
+        // One point per tick, 240 ticks per time unit at time scale 1.
+        let want = trail * 240.0;
+        ensure((e.trail_len() as f64 - want).abs() <= 2.0, || {
+            format!("trail {trail}: {} points, want about {want}", e.trail_len())
+        })?;
+        lens.push(e.trail_len());
+    }
+    ensure(lens[0] < lens[1], || format!("trail 1 keeps {} points, trail 8 keeps {}", lens[0], lens[1]))
+}
+
+fn ghosts_drawn() -> CheckResult {
+    let mut e = lorenz(&[("nudge", ParamValue::Choice(4)), ("ghosts", ParamValue::Int(3)), ("timescale", f(2.0))]);
+    while e.time() < 30.0 {
+        e.step(META.dt);
+    }
+    // Ramp mode: one pixel per cell, so a cell keeps the last colour drawn
+    // (ghost dots go after the trail); a braille cell takes its first
+    // brightest pixel's colour, which may be the trail's.
+    let w = META.world;
+    let (pw, ph) = pixels_per_cell(Mode::Ramp);
+    let mut raster = Raster::new(80 * pw, 24 * ph);
+    e.draw(
+        &mut raster,
+        &View::fit(w.x_min, w.x_max, w.y_min, w.y_max, 80 * pw, 24 * ph, pixel_aspect(Mode::Ramp, 0.5)),
+    );
+    let mut grid = CellGrid::new(80, 24);
+    encode(&raster, Mode::Ramp, 0.5, &mut grid);
+    for (i, c) in GHOSTS.iter().take(3).enumerate() {
+        ensure(grid.cells().iter().any(|cell| cell.fg == Some(*c)), || format!("ghost {} ({c:?}) not drawn", i + 1))?;
+    }
+    Ok(())
 }
