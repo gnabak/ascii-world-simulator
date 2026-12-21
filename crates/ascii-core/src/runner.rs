@@ -145,8 +145,10 @@ impl Runner {
         self.reset();
     }
 
-    /// Change one parameter live. On error nothing changes.
+    /// Change one parameter live. On error nothing changes: neither the
+    /// parameters nor the experiment's state.
     #[ensures(|r: &Result<(), ParamError>| self.invariant() && (r.is_err() || self.params.get(key) == Some(value)))]
+    #[ensures(|r: &Result<(), ParamError>| r.is_ok() || (self.params == old(self.params.clone()) && self.state_hash() == old(self.state_hash())))]
     pub fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
         let mut next = self.params.clone();
         next.set(self.exp.meta().params, key, value)?;
