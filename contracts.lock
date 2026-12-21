@@ -46,6 +46,9 @@ crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi && p . is_finite () && v . is_finite () && (0.0 ..= 1.0) . contains (& e)
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 1 . abs () <= v . abs ()
+crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::gap :: ensures :: | g : & f64 | (0.0 ..= std :: f64 :: consts :: PI + 1e-12) . contains (g)
+crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::momenta :: requires :: sys . is_valid () && w . iter () . all (| v | v . is_finite ())
+crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::momenta :: ensures :: | p : & [f64 ; 2] | { let back = sys . dh_dp (& State { theta1 , theta2 , p1 : p [0] , p2 : p [1] }) ; (0 .. 2) . all (| i | (back [i] - w [i]) . abs () <= 1e-9 * (1.0 + w [i] . abs ())) }
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::try_step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: System::normal_modes :: requires :: self . is_valid () && self . g > 0.0
@@ -122,6 +125,7 @@ ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-co
 28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
 78954f827f0b6bc5aec36dbaafa03cc8270fc9921d0297183dc7b7bf5a67b3e1 crates/ascii-experiments/src/ball/checks.rs
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
+3a99eabf4d955513404ad325dd2ca97a6eb31aa4c426f4a4b828c7449fc27f0a crates/ascii-experiments/src/pendulum/checks.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
 c37e7473469c91e3669efd0e70e0a3fc8b26f1ddfab86a468e7962fb7aa2f28b crates/ascii-experiments/tests/pendulum_physics.rs

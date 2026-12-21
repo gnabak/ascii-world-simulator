@@ -13,12 +13,16 @@ use ascii_core::{Experiment, ParamValues, Registration, Runner};
 pub use check::{Check, CheckResult};
 
 /// Every experiment, in gallery order.
-pub static REGISTRY: &[Registration] = &[Registration { meta: &ball::META, build: ball::Ball::boxed }];
+pub static REGISTRY: &[Registration] = &[
+    Registration { meta: &ball::META, build: ball::Ball::boxed },
+    Registration { meta: &pendulum::META, build: pendulum::Pendulum::boxed },
+];
 
 /// Acceptance checks per experiment id.
 pub fn checks_for(id: &str) -> &'static [Check] {
     match id {
         "ball" => ball::checks::CHECKS,
+        "pendulum" => pendulum::checks::CHECKS,
         _ => &[],
     }
 }
