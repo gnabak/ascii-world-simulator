@@ -111,13 +111,21 @@ pub static PARAMS: &[ParamSpec] = &[
 ];
 
 /// Drawn with z − 25 vertical and the rotated x/y horizontal.
+///
+/// The width leaves room for the attractor at any view angle in both
+/// projections. The largest values found in parameter sweeps (the motion is
+/// chaotic, so these are not bounds): |u| about 35.7 orthographic and 38.3
+/// in perspective, v from about −26.2 to 30.4. So a rare perspective peak
+/// can pass the top edge by about 0.4 for a moment. Lowering σ, ρ or β
+/// mid-run can also leave the point or the old trail outside until it
+/// settles.
 pub static META: ExperimentMeta = ExperimentMeta {
     id: "lorenz",
     title: "Lorenz attractor",
     blurb: "Three equations, two wings: ghosts a hundred-millionth apart end up on opposite sides.",
     params: PARAMS,
     dt: 1.0 / 240.0,
-    world: WorldRect { x_min: -34.0, x_max: 34.0, y_min: -30.0, y_max: 30.0 },
+    world: WorldRect { x_min: -40.0, x_max: 40.0, y_min: -30.0, y_max: 30.0 },
 };
 
 /// Colour of the main run's dot.
