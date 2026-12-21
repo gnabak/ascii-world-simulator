@@ -70,6 +70,9 @@ fn a_live_change_of_a_constant_treats_each_side_as_if_alone() {
             }
             assert!(both.invariant(), "{key}: the trails no longer match");
             assert_eq!((both.drift_percent(), both.right_drift_percent()), (0.0, Some(0.0)), "{key}");
+            // The state includes the right side's new start energy (last).
+            let energy = both.system().energy(&both.runs().nth(1).unwrap());
+            assert_eq!(both.state().last(), Some(&energy), "{key}");
             run(&mut both, 1200);
             alone.iter_mut().for_each(|e| run(e, 1200));
             let what = format!("{key}, {} against {}", METHODS[left].0, METHODS[right].0);
@@ -84,24 +87,69 @@ fn a_live_change_of_a_constant_treats_each_side_as_if_alone() {
     }
 }
 
-/// The freeze limit is each side's own too: with gravity switched off while
-/// the left side happens to have little energy, the right side keeps going
-/// exactly when it would alone.
+/// A side freezes at the step where it would alone, while the other side
+/// goes on: with steps of 0.1 s Euler blows up within 2 s and RK4 does not.
 #[test]
-fn each_side_freezes_only_when_it_would_alone() {
-    let f = ParamValue::Float;
-    for ticks in (6980..7100).step_by(6) {
-        let start = [("a1", f(30.0)), ("a2", f(30.0))];
-        let mut both = pendulum(&[start[0], start[1], ("versus", ParamValue::Choice(4))]);
-        let mut alone =
-            pendulum(&[start[0], start[1], ("method", ParamValue::Choice(3)), ("ghosts", ParamValue::Int(0))]);
-        for e in [&mut both, &mut alone] {
-            run(e, ticks);
-            e.set_param("g", f(0.0)).unwrap();
-            run(e, 480);
+fn a_side_that_blows_up_freezes_as_it_would_alone() {
+    let choice = ParamValue::Choice;
+    for (left, right) in [(0, 3), (3, 0)] {
+        let mut both = pendulum(&[("method", choice(left)), ("versus", choice(right + 1))]);
+        let mut alone = [left, right].map(|m| pendulum(&[("method", choice(m)), ("ghosts", ParamValue::Int(0))]));
+        for step in 1..=200 {
+            both.step(0.1);
+            alone.iter_mut().for_each(|e| e.step(0.1));
+            let what = format!("{} against {}, step {step}", METHODS[left].0, METHODS[right].0);
+            assert_eq!(
+                both.runs().map(bits).collect::<Vec<_>>(),
+                [bits(alone[0].main()), bits(alone[1].main())],
+                "{what}"
+            );
+            assert_eq!(both.diverged(), alone[0].diverged() + alone[1].diverged(), "{what}");
         }
-        assert_eq!(both.runs().map(bits).nth(1), Some(bits(alone.main())), "g off after {ticks} ticks");
-        assert_eq!(both.diverged(), alone.diverged(), "g off after {ticks} ticks");
+        for (e, m) in alone.iter().zip([left, right]) {
+            assert_eq!(e.diverged(), usize::from(m == 3), "{} alone", METHODS[m].0);
+        }
+    }
+}
+
+/// The energy limit for freezing is each side's own: with gravity switched
+/// off, the limit rests on the energy a side has left, and neither side takes
+/// the other's.
+#[test]
+fn each_side_has_its_own_freeze_limit() {
+    let (f, choice) = (ParamValue::Float, ParamValue::Choice);
+    let start = [("a1", f(30.0)), ("a2", f(30.0))];
+    for (left, right) in [(0, 3), (3, 0)] {
+        for ticks in (6980..7100).step_by(6) {
+            let mut both = pendulum(&[start[0], start[1], ("method", choice(left)), ("versus", choice(right + 1))]);
+            let mut alone = [left, right]
+                .map(|m| pendulum(&[start[0], start[1], ("method", choice(m)), ("ghosts", ParamValue::Int(0))]));
+            for e in alone.iter_mut().chain([&mut both]) {
+                run(e, ticks);
+                e.set_param("g", f(0.0)).unwrap();
+                run(e, 480);
+            }
+            let what = format!("{} against {}, g off after {ticks} ticks", METHODS[left].0, METHODS[right].0);
+            assert_eq!(
+                both.runs().map(bits).collect::<Vec<_>>(),
+                [bits(alone[0].main()), bits(alone[1].main())],
+                "{what}"
+            );
+            assert_eq!(both.diverged(), alone[0].diverged() + alone[1].diverged(), "{what}");
+        }
+    }
+}
+
+/// The HUD names both integrators, for every pair.
+#[test]
+fn the_hud_names_both_sides() {
+    let choice = ParamValue::Choice;
+    for (left, (l, _)) in METHODS.iter().enumerate() {
+        for (right, (r, _)) in METHODS.iter().enumerate() {
+            let e = pendulum(&[("method", choice(left)), ("versus", choice(right + 1))]);
+            let names: Vec<_> = e.metrics().iter().map(|m| m.name.to_string()).collect();
+            assert_eq!(names, [format!("left ({l}) drift"), format!("right ({r}) drift"), "gap".into()]);
+        }
     }
 }
 
@@ -164,6 +212,17 @@ fn the_hud_shows_eulers_energy_gain_next_to_rk4() {
     };
     let gap = apart(a.theta1, b.theta1).max(apart(a.theta2, b.theta2));
     assert!(gap > 0.1 && (value("gap") - gap).abs() < 1e-12, "gap {} but the sides are {gap} apart", value("gap"));
+    // `gap` covers both angles: at times the lower rods differ more.
+    let mut early = pendulum(&[("versus", ParamValue::Choice(4))]);
+    let mut lower_was_wider = false;
+    for _ in 0..2400 {
+        early.step(META.dt);
+        let [a, b] = [0, 1].map(|i| early.runs().nth(i).unwrap());
+        let (d1, d2) = (apart(a.theta1, b.theta1), apart(a.theta2, b.theta2));
+        assert!((early.gap() - d1.max(d2)).abs() < 1e-12);
+        lower_was_wider |= d2 > d1 + 0.01;
+    }
+    assert!(lower_was_wider, "the lower rods never differed more than the upper ones");
     let off: Vec<_> = pendulum(&[]).metrics().iter().map(|m| m.name).collect();
     assert_eq!(off, ["energy", "drift", "gap"], "comparison off");
     assert_eq!(pendulum(&[]).right_drift_percent(), None);
@@ -182,6 +241,8 @@ fn both_sides_start_alike_and_restart_with_either_integrator() {
         let r: Vec<_> = e.runs().map(bits).collect();
         assert_eq!((r.len(), e.trail_len(), e.ghost_count()), (2, 0, 0), "{what}");
         assert_eq!(r[0], r[1], "{what}");
+        // Both trails are empty: the invariant wants them equally long.
+        assert!(e.invariant(), "{what}");
     };
     alike(&e, "start");
     for (key, v) in [("versus", 3), ("method", 1)] {
