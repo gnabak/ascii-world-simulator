@@ -197,7 +197,9 @@ fn number(b: &[u8], i: &mut usize) -> Option<f64> {
 #[test]
 fn the_parser_rejects_what_json_rejects() {
     assert_eq!(parse("{\"a\":[1,-2.5e3,true,null,\"x\\u0041\"]}").map(|j| j.get("a").arr().len()), Some(5));
-    for bad in ["", "{", "[1,]", "{\"a\":1,}", "{a:1}", "+1", "01", "1.", ".5", "\"\\u7\"", "\"a\"x", "NaN", "[1 2]"] {
+    for bad in
+        ["", "{", "[1,]", "{\"a\":1,}", "{a:1}", "+1", "01", "1.", ".5", "\"\\u7\"", "\"a\"x", "NaN", "[1 2]", "\"\t\""]
+    {
         assert_eq!(parse(bad), None, "{bad} parsed");
     }
 }
@@ -223,6 +225,7 @@ fn the_controls_json_carries_every_parameter_of_every_experiment() {
         let app = App::from_query(&format!("?exp={id}")).unwrap();
         let info = parse(&app.params_json()).unwrap_or_else(|| panic!("{id}: params_json is not JSON"));
         assert_eq!((info.get("id").str(), info.get("title").str()), (id, reg.meta.title));
+        assert_eq!(info.get("blurb").str(), reg.meta.blurb, "{id}");
         let params = info.get("params").arr();
         assert_eq!(params.len(), reg.meta.params.len(), "{id}");
         for (p, spec) in params.iter().zip(reg.meta.params) {
@@ -242,6 +245,8 @@ fn the_controls_json_carries_every_parameter_of_every_experiment() {
                     assert_eq!(o, options, "{id}.{}", spec.key);
                     vec![("choice", 0.0), ("value", i as f64)]
                 }
+                // No registered experiment has a bool parameter yet, so this
+                // branch is checked only once one does.
                 (ParamKind::Bool { .. }, ParamValue::Bool(v)) => {
                     assert_eq!(p.get("value"), &Json::Bool(v), "{id}.{}", spec.key);
                     vec![("bool", 0.0)]
@@ -256,13 +261,13 @@ fn the_controls_json_carries_every_parameter_of_every_experiment() {
     }
 }
 
-/// A live value written to the controls JSON reads back exactly (9.81 stays
-/// 9.81, not 9.810000000000001).
+/// A live float value (not the default) written to the controls JSON reads
+/// back exactly: 12.34 stays 12.34.
 #[test]
 fn a_live_float_value_reads_back_exactly() {
     let mut app = App::from_query("?exp=ball").unwrap();
-    app.set_param("g", "9.81").unwrap();
+    app.set_param("g", "12.34").unwrap();
     let info = parse(&app.params_json()).unwrap();
     let g = info.get("params").arr().iter().find(|p| p.get("key").str() == "g").unwrap();
-    assert_eq!(g.get("value"), &Json::Num(9.81));
+    assert_eq!(g.get("value"), &Json::Num(12.34));
 }

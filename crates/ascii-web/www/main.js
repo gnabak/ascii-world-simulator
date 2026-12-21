@@ -120,9 +120,11 @@ async function main() {
     let input;
     if (p.kind === "float" || p.kind === "int") {
       input = Object.assign(document.createElement("input"), { type: "range", min: p.min, max: p.max, step: p.step, value: p.value });
-      // Show as many decimals as the step has, so 8/3 reads 2.67, not 2.6666666666666665.
-      const decimals = (String(p.step).split(".")[1] ?? "").length;
-      const show = (v) => (out.textContent = Number(v).toFixed(decimals));
+      // At most 4 decimals (more if the step has them), trailing zeros
+      // dropped: 8/3 reads 2.6667 rather than 2.6666666666666665, and 9.81
+      // stays 9.81 on a 0.1 step.
+      const digits = Math.max(4, (String(p.step).split(".")[1] ?? "").length);
+      const show = (v) => (out.textContent = String(Number(Number(v).toFixed(digits))));
       show(p.value);
       input.oninput = () => {
         try { app.set_param(p.key, input.value); show(input.value); }
@@ -166,7 +168,9 @@ async function main() {
     // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone, and let a focused
     // button handle its own Space and Enter.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target.closest("button, a") && (e.key === " " || e.key === "Enter")) return;
+    // Only keyboard focus counts: a mouse click also focuses a button in
+    // most browsers, and Space after a click should still pause.
+    if (e.target.closest("button, a")?.matches(":focus-visible") && (e.key === " " || e.key === "Enter")) return;
     const modes = ["braille", "ramp", "half"];
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
@@ -190,7 +194,8 @@ async function main() {
   // Moving the window to a screen with another pixel density changes
   // devicePixelRatio without resizing the canvas.
   const watchDpr = () => {
-    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
+    // Optional call: Safari before 14 has no MediaQueryList.addEventListener.
+    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.(
       "change", () => { layout(); paint(); watchDpr(); }, { once: true });
   };
   watchDpr();
