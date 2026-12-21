@@ -6,6 +6,11 @@
 //! drift from the start and the largest angle gap. The lower bob of the main
 //! run leaves a fading trail. Physics is in [`physics`]; the start depends
 //! only on the parameters (the seed is not used).
+//!
+//! Comparison mode (`versus`) splits the screen: the same start under two
+//! integrators, `method` on the left and `versus` on the right, without
+//! ghosts. The HUD then adds the right side's energy drift, and `gap` is the
+//! angle gap between the two sides.
 
 pub mod checks;
 pub mod physics;
@@ -26,6 +31,10 @@ pub const METHODS: [(&str, Integrator); 4] = [
     ("symplectic-euler", Integrator::SymplecticEuler),
     ("euler", Integrator::Euler),
 ];
+
+/// HUD names of the right side's energy drift, in the order of [`METHODS`].
+const RIGHT_DRIFT: [&str; 4] =
+    ["right (rk4) drift", "right (verlet) drift", "right (symplectic-euler) drift", "right (euler) drift"];
 
 /// Ghost offsets (rad) for the `nudge` parameter.
 const NUDGES: [f64; 4] = [1e-12, 1e-9, 1e-6, 1e-3];
@@ -116,6 +125,12 @@ pub static PARAMS: &[ParamSpec] = &[
         unit: "rad",
         kind: ParamKind::Choice { options: &["1e-12", "1e-9", "1e-6", "1e-3"], default: 1 },
     },
+    ParamSpec {
+        key: "versus",
+        label: "Compare with",
+        unit: "",
+        kind: ParamKind::Choice { options: &["off", "rk4", "verlet", "symplectic-euler", "euler"], default: 0 },
+    },
 ];
 
 /// Drawn in units of the total rod length, pivot at the origin.
@@ -135,6 +150,8 @@ pub const BOB1: Rgb = Rgb::new(120, 220, 170);
 /// Lower bob of the main run: yellow, so it stands out on the muted
 /// trail it draws.
 pub const BOB2: Rgb = Rgb::new(255, 225, 90);
+/// Line between the two halves in comparison mode.
+const DIVIDER: Rgb = Rgb::new(42, 47, 54);
 /// Ghost colours, in order.
 pub const GHOSTS: [Rgb; 4] =
     [Rgb::new(110, 140, 200), Rgb::new(170, 120, 190), Rgb::new(110, 160, 160), Rgb::new(160, 150, 110)];
@@ -157,12 +174,16 @@ pub struct Pendulum {
     params: ParamValues,
     sys: System,
     how: Integrator,
-    /// Main run first, then the ghosts.
+    /// In comparison mode, the right side's index in [`METHODS`].
+    versus: Option<usize>,
+    /// Main run first, then the ghosts; in comparison mode, left then right.
     runs: Vec<Run>,
     /// Main run's energy when the run (or the constants) last changed.
     e0: f64,
     /// Lower bob of the main run, oldest first, in metres.
     trail: VecDeque<(f64, f64)>,
+    /// The right side's trail in comparison mode, otherwise empty.
+    right_trail: VecDeque<(f64, f64)>,
 }
 
 fn system_from(p: &ParamValues) -> System {
@@ -199,9 +220,11 @@ impl Pendulum {
         Pendulum {
             sys: system_from(&params),
             how: Integrator::Rk4,
+            versus: None,
             runs: vec![Run { s: State::at_rest(0.0, 0.0), diverged: false }],
             e0: 0.0,
             trail: VecDeque::new(),
+            right_trail: VecDeque::new(),
             params,
         }
     }
@@ -221,9 +244,10 @@ impl Pendulum {
         self.runs.iter().map(|r| r.s)
     }
 
-    /// How many ghost runs there are (0 to [`MAX_GHOSTS`]).
+    /// How many ghost runs there are (0 to [`MAX_GHOSTS`]; none in comparison
+    /// mode).
     pub fn ghost_count(&self) -> usize {
-        self.runs.len() - 1
+        if self.versus.is_some() { 0 } else { self.runs.len() - 1 }
     }
 
     /// How many runs blew up and froze.
@@ -239,11 +263,22 @@ impl Pendulum {
     /// Energy now against the start, as a percentage of the start energy (or
     /// of a millionth of the system's energy scale, near zero energy).
     pub fn drift_percent(&self) -> f64 {
-        (self.energy() - self.e0) / self.e0.abs().max(1e-6 * self.energy_scale()) * 100.0
+        self.drift_of(&self.main())
+    }
+
+    /// The right side's energy drift in comparison mode, as in
+    /// [`Pendulum::drift_percent`]. Both sides start with the same energy.
+    pub fn right_drift_percent(&self) -> Option<f64> {
+        self.versus.map(|_| self.drift_of(&self.runs[1].s))
+    }
+
+    fn drift_of(&self, s: &State) -> f64 {
+        (self.sys.energy(s) - self.e0) / self.e0.abs().max(1e-6 * self.energy_scale()) * 100.0
     }
 
     /// Largest angle difference (rad, wrapped to [0, π]) between the main run
-    /// and any ghost, over both angles; 0 without ghosts.
+    /// and any ghost (or between the two sides in comparison mode), over both
+    /// angles; 0 without ghosts.
     #[ensures(|g: &f64| (0.0..=std::f64::consts::PI + 1e-12).contains(g))]
     pub fn gap(&self) -> f64 {
         let m = self.main();
@@ -294,6 +329,45 @@ impl Pendulum {
         let c = sys.m2 * sys.l1 * sys.l2 * cos(theta1 - theta2);
         [a * w[0] + c * w[1], c * w[0] + b * w[1]]
     }
+
+    fn draw_bob(&self, raster: &mut Raster, view: &View, at: (f64, f64), mass: f64, value: f32, c: Rgb) {
+        let r = 0.035 * mass.sqrt();
+        raster.ellipse(at.0, at.1, r * view.scale_x(), r * view.scale_y(), value, 0.6, Some(c));
+    }
+
+    /// A ghost: dimmer than the main run, and drawn underneath it.
+    fn draw_ghost(&self, raster: &mut Raster, view: &View, s: &State, c: Rgb) {
+        let (b1, b2) = self.bob_positions(s);
+        let (pivot, b1, b2) = (view.to_px(0.0, 0.0), view.to_px(b1.0, b1.1), view.to_px(b2.0, b2.1));
+        raster.line(pivot.0, pivot.1, b1.0, b1.1, 0.6, Some(c));
+        raster.line(b1.0, b1.1, b2.0, b2.1, 0.6, Some(c));
+        self.draw_bob(raster, view, b2, self.sys.m2, 0.7, c);
+    }
+
+    /// One pendulum with its trail, `shift` pixels to the right of where
+    /// `view` puts it.
+    fn draw_run(&self, raster: &mut Raster, view: &View, shift: f64, s: &State, trail: &VecDeque<(f64, f64)>) {
+        let k = 1.0 / (self.sys.l1 + self.sys.l2);
+        let px = |(x, y): (f64, f64)| {
+            let (px, py) = view.to_px(x, y);
+            (px + shift, py)
+        };
+        // Newer is brighter (colour), all above the 0.5 threshold so braille
+        // and half-block modes show it too.
+        let n = trail.len();
+        for (i, (a, b)) in trail.iter().zip(trail.iter().skip(1)).enumerate() {
+            let age = (i + 1) as f32 / n.max(1) as f32;
+            let (a, b) = (px((a.0 * k, a.1 * k)), px((b.0 * k, b.1 * k)));
+            raster.line(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(trail_color(age)));
+        }
+        let (b1, b2) = self.bob_positions(s);
+        let (pivot, b1, b2) = (px((0.0, 0.0)), px(b1), px(b2));
+        raster.line(pivot.0, pivot.1, b1.0, b1.1, 1.0, Some(ROD));
+        raster.line(b1.0, b1.1, b2.0, b2.1, 1.0, Some(ROD));
+        self.draw_bob(raster, view, b1, self.sys.m1, 1.0, BOB1);
+        self.draw_bob(raster, view, b2, self.sys.m2, 1.0, BOB2);
+        raster.ellipse(pivot.0, pivot.1, 0.015 * view.scale_x(), 0.015 * view.scale_y(), 1.0, 1.0, Some(ROD));
+    }
 }
 
 impl Experiment for Pendulum {
@@ -308,16 +382,23 @@ impl Experiment for Pendulum {
         let (a1, a2) = (params.float("a1").to_radians(), params.float("a2").to_radians());
         let nudge = NUDGES[params.choice("nudge").min(NUDGES.len() - 1)];
         let ghosts = (params.int("ghosts").clamp(0, MAX_GHOSTS as i64)) as usize;
+        self.versus = params.choice("versus").checked_sub(1).map(|i| i.min(METHODS.len() - 1));
+        // Comparison mode: the same start twice, no ghosts.
+        let (ghosts, nudge) = if self.versus.is_some() { (1, 0.0) } else { (ghosts, nudge) };
         self.runs =
             (0..=ghosts).map(|k| Run { s: State::at_rest(a1 + k as f64 * nudge, a2), diverged: false }).collect();
         self.e0 = self.energy();
         self.trail.clear();
+        self.right_trail.clear();
     }
 
     fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
         let mut next = self.params.clone();
         next.set(PARAMS, key, value)?;
         match key {
+            // A comparison is of the same start, so changing either
+            // integrator begins it again.
+            "method" if self.versus.is_some() => self.reset(&next, 0),
             // Constants and the integrator change live: angles and angular
             // velocities carry over, energy drift restarts from here.
             "m1" | "m2" | "l1" | "l2" | "g" | "d" | "method" => {
@@ -334,13 +415,14 @@ impl Experiment for Pendulum {
                 }
                 if new_sys.l1 != self.sys.l1 || new_sys.l2 != self.sys.l2 {
                     self.trail.clear();
+                    self.right_trail.clear();
                 }
                 self.params = next;
                 self.sys = new_sys;
                 self.how = METHODS[self.params.choice("method").min(METHODS.len() - 1)].1;
                 self.e0 = self.energy();
             }
-            // Start angles, ghost count and offset define a new start.
+            // Start angles, ghosts and the comparison define a new start.
             _ => self.reset(&next, 0),
         }
         Ok(())
@@ -354,9 +436,11 @@ impl Experiment for Pendulum {
         let limit = 1e3 * self.energy_scale().max(self.e0.abs());
         let n = self.substeps();
         let h = dt / n as f64;
-        for r in self.runs.iter_mut().filter(|r| !r.diverged) {
+        let right = self.versus.map_or(self.how, |i| METHODS[i].1);
+        for (i, r) in self.runs.iter_mut().enumerate().filter(|(_, r)| !r.diverged) {
+            let how = if i == 1 { right } else { self.how };
             for _ in 0..n {
-                let next = self.how.step(&self.sys, &r.s, h);
+                let next = how.step(&self.sys, &r.s, h);
                 if next.is_finite() && self.sys.energy(&next).abs() <= limit {
                     r.s = next;
                 } else {
@@ -365,47 +449,38 @@ impl Experiment for Pendulum {
                 }
             }
         }
-        let (_, bob2) = self.sys.positions(&self.runs[0].s);
-        self.trail.push_back(bob2);
-        while self.trail.len() > TRAIL {
-            self.trail.pop_front();
+        let follow = |trail: &mut VecDeque<(f64, f64)>, r: &Run| {
+            trail.push_back(self.sys.positions(&r.s).1);
+            while trail.len() > TRAIL {
+                trail.pop_front();
+            }
+        };
+        follow(&mut self.trail, &self.runs[0]);
+        if self.versus.is_some() {
+            follow(&mut self.right_trail, &self.runs[1]);
         }
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        let k = 1.0 / (self.sys.l1 + self.sys.l2);
-        let px = |(x, y): (f64, f64)| view.to_px(x, y);
-        let pivot = px((0.0, 0.0));
-        let bob = |raster: &mut Raster, at: (f64, f64), mass: f64, value: f32, c: Rgb| {
-            let r = 0.035 * mass.sqrt();
-            raster.ellipse(at.0, at.1, r * view.scale_x(), r * view.scale_y(), value, 0.6, Some(c));
-        };
-        // Ghosts underneath, dimmer.
-        for (i, r) in self.runs[1..].iter().enumerate() {
-            let c = GHOSTS[i % GHOSTS.len()];
-            let (b1, b2) = self.bob_positions(&r.s);
-            let (b1, b2) = (px(b1), px(b2));
-            raster.line(pivot.0, pivot.1, b1.0, b1.1, 0.6, Some(c));
-            raster.line(b1.0, b1.1, b2.0, b2.1, 0.6, Some(c));
-            bob(raster, b2, self.sys.m2, 0.7, c);
+        if self.versus.is_none() {
+            for (i, r) in self.runs[1..].iter().enumerate() {
+                self.draw_ghost(raster, view, &r.s, GHOSTS[i % GHOSTS.len()]);
+            }
+            self.draw_run(raster, view, 0.0, &self.main(), &self.trail);
+            return;
         }
-        // The main run's trail: newer is brighter (colour), all above the
-        // 0.5 threshold so braille and half-block modes show it too.
-        let n = self.trail.len();
-        for (i, (a, b)) in self.trail.iter().zip(self.trail.iter().skip(1)).enumerate() {
-            let age = (i + 1) as f32 / n.max(1) as f32;
-            let c = trail_color(age);
-            let (a, b) = (px((a.0 * k, a.1 * k)), px((b.0 * k, b.1 * k)));
-            raster.line(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(c));
+        // Each side gets the whole world rectangle, fitted into its half.
+        let (w, h) = (raster.width(), raster.height());
+        let half = (w / 2).max(1);
+        let world = META.world;
+        let aspect = view.scale_y() / view.scale_x();
+        let side = View::fit(world.x_min, world.x_max, world.y_min, world.y_max, half, h, aspect);
+        let right = (w - half) as f64;
+        for y in 0..h {
+            raster.plot(right, y as f64 + 0.5, 0.6, Some(DIVIDER));
         }
-        // The main run on top.
-        let (b1, b2) = self.bob_positions(&self.main());
-        let (b1, b2) = (px(b1), px(b2));
-        raster.line(pivot.0, pivot.1, b1.0, b1.1, 1.0, Some(ROD));
-        raster.line(b1.0, b1.1, b2.0, b2.1, 1.0, Some(ROD));
-        bob(raster, b1, self.sys.m1, 1.0, BOB1);
-        bob(raster, b2, self.sys.m2, 1.0, BOB2);
-        raster.ellipse(pivot.0, pivot.1, 0.015 * view.scale_x(), 0.015 * view.scale_y(), 1.0, 1.0, Some(ROD));
+        self.draw_run(raster, &side, 0.0, &self.runs[0].s, &self.trail);
+        self.draw_run(raster, &side, right, &self.runs[1].s, &self.right_trail);
     }
 
     fn metrics(&self) -> Vec<Metric> {
@@ -414,6 +489,9 @@ impl Experiment for Pendulum {
             Metric { name: "drift", value: self.drift_percent(), unit: "%" },
             Metric { name: "gap", value: self.gap(), unit: "rad" },
         ];
+        if let (Some(i), Some(drift)) = (self.versus, self.right_drift_percent()) {
+            m.push(Metric { name: RIGHT_DRIFT[i], value: drift, unit: "%" });
+        }
         if self.substeps() > 1 {
             m.push(Metric { name: "substeps", value: self.substeps() as f64, unit: "" });
         }
@@ -438,6 +516,7 @@ impl Experiment for Pendulum {
             && self.runs.iter().all(|r| r.s.is_finite())
             && self.e0.is_finite()
             && self.trail.len() <= TRAIL
-            && self.trail.iter().all(|(x, y)| x.is_finite() && y.is_finite())
+            && self.right_trail.len() == if self.versus.is_some() { self.trail.len() } else { 0 }
+            && self.trail.iter().chain(&self.right_trail).all(|(x, y)| x.is_finite() && y.is_finite())
     }
 }
