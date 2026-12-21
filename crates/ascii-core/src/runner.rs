@@ -1,7 +1,7 @@
 //! The fixed-timestep loop shared by every frontend.
 //!
-//! The state machine here is modelled in `spec/tla/Runner.tla` and checked
-//! with TLC. `runner_conforms_to_the_tla_model` in `tests/core_spec.rs` replays random action sequences against
+//! The state machine here is modelled in `spec/tla/Runner.tla` (with the
+//! tick cap pinned in `spec/tla/RunnerCap.tla`) and checked with TLC. `runner_conforms_to_the_tla_model` in `tests/core_spec.rs` replays random action sequences against
 //! this implementation and asserts the same invariants, so the model and the
 //! code cannot drift apart silently.
 
