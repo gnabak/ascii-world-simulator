@@ -74,7 +74,8 @@ pub trait Experiment {
     /// Start over with these parameters and seed.
     fn reset(&mut self, params: &ParamValues, seed: u64);
 
-    /// Change one parameter live. Must validate and return `Err` on bad input.
+    /// Change one parameter live. Must validate and return `Err` on bad input,
+    /// and on `Err` leave the experiment exactly as it was.
     fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError>;
 
     /// Advance by exactly one fixed timestep `dt` (seconds of simulated time).

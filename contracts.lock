@@ -40,6 +40,7 @@ crates/ascii-core/src/runner.rs :: Runner::set_speed :: ensures :: | _ : & () | 
 crates/ascii-core/src/runner.rs :: Runner::reset :: ensures :: | _ : & () | self . tick == 0 && self . acc == 0.0 && self . paused == old (self . paused) && self . invariant ()
 crates/ascii-core/src/runner.rs :: Runner::reseed :: ensures :: | _ : & () | self . seed == seed && self . tick == 0
 crates/ascii-core/src/runner.rs :: Runner::set_param :: ensures :: | r : & Result < () , ParamError >| self . invariant () && (r . is_err () || self . params . get (key) == Some (value))
+crates/ascii-core/src/runner.rs :: Runner::set_param :: ensures :: | r : & Result < () , ParamError >| r . is_ok () || (self . params == old (self . params . clone ()) && self . state_hash () == old (self . state_hash ()))
 crates/ascii-core/src/runner.rs :: Runner::render :: requires :: cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024
 crates/ascii-core/src/runner.rs :: Runner::render :: requires :: (ascii_render :: CELL_ASPECT_MIN ..= ascii_render :: CELL_ASPECT_MAX) . contains (& cell_aspect)
 crates/ascii-core/src/runner.rs :: Runner::render :: ensures :: | g : & CellGrid | g . cols () == cols && g . rows () == rows && g . invariant ()
@@ -121,11 +122,13 @@ crates/ascii-web/src/app.rs :: App::resize :: ensures :: | _ : & () | self . gri
 crates/ascii-web/src/app.rs :: App::frame :: ensures :: | n : & u32 | * n <= MAX_TICKS_PER_FRAME && self . grid . cols () == self . cols && self . grid . rows () == self . rows
 
 ## protected files (sha256)
+67c8da0942a508f17ce84333a80e24ae2e5c3668baa0429510eb5e8f9ec2f8b8 crates/ascii-cli/tests/cli_details.rs
 6cc12b020e35e3a107ada90e3bd87672219bfd71e627e67c49fc31e8a12f823b crates/ascii-cli/tests/cli_spec.rs
 e424ea0ff0698d0873fbf7e059f2a3bd4111e7ff99f575bd4392d13cafddaea4 crates/ascii-contracts/src/lib.rs
 ac89887c2ccd11d3ea1da2530a096f69cab2742abb0b65f8467799ca04c1070d crates/ascii-contracts/tests/contracts_spec.rs
 b30ce65a3ba4e64cb7e2e77516f667db08cc9b3daaf5165cbf74c41b71fd1ed8 crates/ascii-core/tests/core_details.rs
 28cd13f77d8a0896f86b733e8eccc6dd592559df770268aa01a84dc207c7a695 crates/ascii-core/tests/core_spec.rs
+17599187d1a4233e977aec5109f5f61620766306fa87b5f4a9b6571659fd3956 crates/ascii-core/tests/params_details.rs
 78954f827f0b6bc5aec36dbaafa03cc8270fc9921d0297183dc7b7bf5a67b3e1 crates/ascii-experiments/src/ball/checks.rs
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
 03ef10bfa9770663d8a4b6670ccfd15f07658023724b610c53415507c1dc0bff crates/ascii-experiments/src/lorenz/checks.rs

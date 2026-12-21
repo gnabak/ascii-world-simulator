@@ -56,7 +56,9 @@ impl std::error::Error for ParamError {}
 
 impl ParamSpec {
     /// A spec is well formed when its key is URL-safe, its range is
-    /// non-empty and finite, and its default lies inside the range.
+    /// non-empty and finite, and its default lies inside the range. Choice
+    /// options must be URL-safe and distinct, since a URL names an option by
+    /// its text.
     pub fn is_well_formed(&self) -> bool {
         let key_ok =
             !self.key.is_empty() && self.key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
@@ -75,6 +77,7 @@ impl ParamSpec {
                     && options
                         .iter()
                         .all(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    && options.iter().enumerate().all(|(i, o)| !options[..i].contains(o))
             }
         };
         key_ok && kind_ok
@@ -116,8 +119,15 @@ impl ParamSpec {
         }
     }
 
+    /// Value from its text form: any float or integer spelling Rust parses,
+    /// `1`/`0`/`true`/`false` for booleans, and an option's text for choices.
+    /// A leading `+` is rejected, since in a query string it often stands for
+    /// a space.
     pub fn parse(&self, text: &str) -> Result<ParamValue, ParamError> {
         let bad = || ParamError::Unparsable { key: self.key.to_string(), text: text.to_string() };
+        if text.starts_with('+') {
+            return Err(bad());
+        }
         let value = match self.kind {
             ParamKind::Float { .. } => ParamValue::Float(text.parse::<f64>().map_err(|_| bad())?),
             ParamKind::Int { .. } => ParamValue::Int(text.parse::<i64>().map_err(|_| bad())?),
@@ -205,13 +215,18 @@ impl ParamValues {
     }
 
     /// `k=v&k=v` in spec order, only for values that differ from the default.
+    /// Floats are compared bit for bit, so `-0` survives a default of `0`.
     #[requires(self.is_valid_for(specs))]
     pub fn to_query(&self, specs: &[ParamSpec]) -> String {
+        let same = |a: ParamValue, b: ParamValue| match (a, b) {
+            (ParamValue::Float(x), ParamValue::Float(y)) => x.to_bits() == y.to_bits(),
+            _ => a == b,
+        };
         specs
             .iter()
             .filter_map(|s| {
                 let v = self.values.get(s.key).copied()?;
-                (v != s.default_value()).then(|| format!("{}={}", s.key, s.format(v)))
+                (!same(v, s.default_value())).then(|| format!("{}={}", s.key, s.format(v)))
             })
             .collect::<Vec<_>>()
             .join("&")

@@ -119,7 +119,9 @@ fn build(reg: &'static Registration, o: &Opts) -> Result<ascii_core::Runner, Str
     Ok(runner(reg, params, o.seed))
 }
 
-fn json_str(s: &str) -> String {
+/// `s` as a JSON string literal: quotes, backslashes and control characters
+/// escaped, everything else (including non-ASCII) kept as is.
+pub fn json_str(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -136,7 +138,9 @@ fn json_str(s: &str) -> String {
     out
 }
 
-fn json_num(v: f64) -> String {
+/// `v` as a JSON number; `null` for NaN and infinities, which JSON cannot
+/// write.
+pub fn json_num(v: f64) -> String {
     if v.is_finite() { format!("{v}") } else { "null".into() }
 }
 
