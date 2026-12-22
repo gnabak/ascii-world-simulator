@@ -8,6 +8,7 @@
 pub mod ball;
 pub mod check;
 pub mod lorenz;
+pub mod orbits;
 pub mod pendulum;
 pub mod waves;
 
@@ -20,6 +21,7 @@ pub static REGISTRY: &[Registration] = &[
     Registration { meta: &pendulum::META, build: pendulum::Pendulum::boxed },
     Registration { meta: &lorenz::META, build: lorenz::Lorenz::boxed },
     Registration { meta: &waves::META, build: waves::Waves::boxed },
+    Registration { meta: &orbits::META, build: orbits::Orbits::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -29,6 +31,7 @@ pub fn checks_for(id: &str) -> &'static [Check] {
         "pendulum" => pendulum::checks::CHECKS,
         "lorenz" => lorenz::checks::CHECKS,
         "waves" => waves::checks::CHECKS,
+        "orbits" => orbits::checks::CHECKS,
         _ => &[],
     }
 }

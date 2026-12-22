@@ -27,8 +27,9 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 | `pendulum` | Double pendulum: chaos, and how well each integrator keeps the energy |
 | `lorenz` | Lorenz attractor: tiny differences grow until the runs part |
 | `waves` | Wave tank: slits, interference, reflections and rain |
+| `orbits` | Planets under gravity: calm, colliding, in a figure eight or around two suns |
 
-Planned: planets under gravity, reaction-diffusion.
+Planned: reaction-diffusion.
 
 ## Try it locally
 
