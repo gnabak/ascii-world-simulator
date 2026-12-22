@@ -6,6 +6,8 @@
 //!   `<base>` is gone: a contract or protected file was changed or removed.
 //!   Additions (new contracts, new test files) pass.
 //! * `bless` — regenerate golden frames.
+//! * `same-checkout` — do nothing if this binary was built in this checkout,
+//!   and fail if not (`bless` asks this before it writes).
 //! * `verify` — everything CI's `verify` job runs, locally.
 
 use quote::ToTokens;
@@ -355,8 +357,16 @@ fn main() -> ExitCode {
         ["lock"] => lock(false),
         ["lock", "--check"] => lock(true),
         ["lock-guard", base] => lock_guard(base),
+        // Nothing to do: the check above has passed.
+        ["same-checkout"] => ExitCode::SUCCESS,
         ["bless"] => {
-            if sh("cargo", &["test", "-p", "ascii-experiments", "--test", "golden"], &[("BLESS", "1")]) {
+            // `sh` builds in this checkout's own `target`. If that was copied
+            // from another checkout, its golden test can still be the other's
+            // and would overwrite the other's frames, so first ask an xtask
+            // built there whether it belongs here.
+            if sh("cargo", &["xtask", "same-checkout"], &[])
+                && sh("cargo", &["test", "-p", "ascii-experiments", "--test", "golden"], &[("BLESS", "1")])
+            {
                 println!("golden frames updated; explain the change on a `Golden:` line in the commit message");
                 ExitCode::SUCCESS
             } else {
