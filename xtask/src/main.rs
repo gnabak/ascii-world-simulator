@@ -23,20 +23,29 @@ fn root() -> PathBuf {
 }
 
 /// Fails unless cargo runs this binary (`here` is the `CARGO_MANIFEST_DIR` it
-/// sets) from the checkout it was `built` in. Checkouts that share a target
-/// directory share the binary too, and one would silently check the other.
+/// sets) from the checkout it was `built` in, and that checkout's `target` is
+/// its own. Builds shared with another checkout, or copied from one, carry the
+/// other's paths and tests, so one could silently check the other.
 fn same_checkout(here: Option<&Path>, built: &Path) -> Result<(), String> {
     let Some(here) = here else { return Err("run it as `cargo xtask <command>`".into()) };
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    if real(here) == real(built) {
-        return Ok(());
+    if real(here) != real(built) {
+        return Err(format!(
+            "this binary was built for {}, not {}. Give each checkout its own target directory. If this one was \
+             copied or moved, delete its `target` directory, and its custom target or build directory if you set one.",
+            built.display(),
+            here.display()
+        ));
     }
-    Err(format!(
-        "this binary was built for {}, not {}. Give each checkout its own CARGO_TARGET_DIR \
-         (or, after moving a checkout, run `cargo clean -p xtask`).",
-        built.display(),
-        here.display()
-    ))
+    let root = real(here.parent().unwrap_or(here));
+    let target = real(&root.join("target"));
+    if !target.starts_with(&root) {
+        return Err(format!(
+            "`target` leads out of this checkout, to {}. Make it a plain directory.",
+            target.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Files under `dir`, sorted, skipping directories whose name is in `skip`.
@@ -403,6 +412,24 @@ mod tests {
         assert!(same_checkout(None, here).is_err(), "run without cargo");
         let gone = Path::new("/no/such/checkout/xtask");
         assert!(same_checkout(Some(here), gone).is_err(), "built in a checkout that is gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_directory_outside_the_checkout_is_refused() {
+        let dir = std::env::temp_dir().join(format!("xtask-target-test-{}", std::process::id()));
+        let (xtask, target, outside) = (dir.join("repo/xtask"), dir.join("repo/target"), dir.join("shared"));
+        std::fs::create_dir_all(&xtask).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let missing = same_checkout(Some(&xtask), &xtask);
+        std::os::unix::fs::symlink(&outside, &target).unwrap();
+        let linked = same_checkout(Some(&xtask), &xtask);
+        std::fs::remove_file(&target).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        let own = same_checkout(Some(&xtask), &xtask);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(missing.is_ok() && own.is_ok(), "{missing:?} {own:?}");
+        assert!(linked.is_err_and(|e| e.contains("leads out")));
     }
 
     #[test]
