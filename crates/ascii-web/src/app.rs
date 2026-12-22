@@ -39,11 +39,11 @@ fn query_get<'a>(query: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// A metric for the HUD: whole numbers without decimals, others with 3, or 4
-/// below 1, and never "-0".
+/// below 0.1, and never "-0".
 fn short(v: f64) -> String {
     let decimals = if v.fract() == 0.0 {
         0
-    } else if v.abs() < 1.0 {
+    } else if v.abs() < 0.1 {
         4
     } else {
         3
@@ -308,7 +308,10 @@ mod tests {
             (-0.0, "0"),
             (-3.0, "-3"),
             (0.0545, "0.0545"),
-            (-0.25, "-0.2500"),
+            (-0.05, "-0.0500"),
+            (-0.25, "-0.250"),
+            (0.99996, "1.000"),
+            (f64::INFINITY, "inf"),
             (-0.00001, "0.0000"),
             (59.4361, "59.436"),
             (-26.79, "-26.790"),

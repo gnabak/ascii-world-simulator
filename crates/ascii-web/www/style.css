@@ -38,6 +38,11 @@ header .brand { color: var(--accent); text-decoration: none; }
 header nav { display: flex; flex-wrap: wrap; gap: 0 2ch; flex: 1; }
 /* Names wrap whole, never in the middle. */
 header a { white-space: nowrap; }
+/* On a phone the list goes below the title and the github link. */
+@media (max-width: 500px) {
+  header { flex-wrap: wrap; justify-content: space-between; }
+  header nav { order: 1; flex-basis: 100%; }
+}
 header nav a { color: var(--dim); text-decoration: none; }
 header nav a[aria-current="page"] { color: var(--fg); }
 
