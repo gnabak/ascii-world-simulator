@@ -303,7 +303,8 @@ impl Waves {
     }
 
     /// One leapfrog step. Stable while a wave crosses less than 1/√2 of a
-    /// cell per step.
+    /// cell per step; the margin's pull tightens that a little, but
+    /// even the fastest waves, c = 40, stay inside (3.64, limit 4).
     #[requires(dt > 0.0 && self.params.float("c") * dt / H < std::f64::consts::FRAC_1_SQRT_2)]
     fn advance(&mut self, dt: f64) {
         let (c, damping) = (self.params.float("c"), self.params.float("damping"));

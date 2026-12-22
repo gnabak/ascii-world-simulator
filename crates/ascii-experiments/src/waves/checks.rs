@@ -18,7 +18,7 @@ pub static CHECKS: &[Check] = &[
     Check { name: "with absorbing edges water that stands too high runs off within 20 s", run: level_returns },
     Check { name: "the slits and sources make a pattern symmetric about the middle", run: symmetric },
     Check { name: "damping γ makes the energy fall as exp(−2γt)", run: damping },
-    Check { name: "absorbing edges let a splash out: under 0.1% of its energy stays", run: edges_absorb },
+    Check { name: "absorbing edges let a splash out: under 0.001% of its energy stays", run: edges_absorb },
     Check { name: "two slits: dark stripes where the paths differ by half a wavelength", run: fringes },
     Check { name: "one narrow slit spreads the wave; a wide one keeps it a beam", run: diffraction },
     Check { name: "walls stay dry and block the wave", run: walls },
@@ -206,7 +206,7 @@ fn edges_absorb() -> CheckResult {
     let e0 = e.energy();
     run(&mut e, 1.2 * (WIDTH + HEIGHT) / 15.0);
     let left = e.energy() / e0;
-    ensure(left < 1e-3, || format!("{:.3}% of the energy is still there", 100.0 * left))
+    ensure(left < 1e-5, || format!("{:.5}% of the energy is still there", 100.0 * left))
 }
 
 /// Points on a screen near the right edge, and how much longer the way to
