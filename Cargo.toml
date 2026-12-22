@@ -32,5 +32,10 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 [workspace.lints.clippy]
 float_cmp = "allow"
 
+# The tests simulate years of physics. Contracts stay on: they follow
+# debug-assertions, which this leaves alone.
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package.proptest]
 opt-level = 3
