@@ -30,8 +30,9 @@ const $ = (id) => document.getElementById(id);
 const hex = (c) => "#" + c.toString(16).padStart(6, "0");
 
 // Dim colours, such as old trail points, are raised: the dimmest that the
-// experiments use reach 3:1 against BG. Contrast c becomes 2.6 c^0.67: brighter stays brighter, so
-// trails still fade, and the brightest colours hardly change.
+// experiments use reach 3:1 against BG. Contrast c becomes 2.6 c^0.67, so
+// brighter stays brighter, trails still fade, and the brightest colours
+// hardly change.
 const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const encoded = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -337,27 +338,32 @@ function fillTrack(input) {
 }
 
 // Calls `apply` when the user changes the slider. Setting a parameter can
-// restart the simulation, so a touch counts only once it is a sideways drag
-// or a finished tap: a page scroll that begins on a slider ends in
-// pointercancel and puts the slider back.
+// restart the simulation, so a touch counts only once it has moved mostly
+// sideways, or ends as a tap. One that moves up or down, or that the browser
+// takes over to scroll the page (pointercancel), puts the slider back.
 function onSlide(input, apply) {
   let start = null; // of a touch not yet decided
   input.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch") start = { x: e.clientX, value: input.value };
+    if (e.pointerType === "touch") start ??= { id: e.pointerId, x: e.clientX, y: e.clientY, value: input.value };
   });
-  const decide = () => {
-    const changed = start && input.value !== start.value;
+  const moved = (e) => [Math.abs(e.clientX - start.x), Math.abs(e.clientY - start.y)];
+  const accept = () => {
+    const changed = input.value !== start.value;
     start = null;
     if (changed) apply();
   };
-  input.addEventListener("pointermove", (e) => { if (start && Math.abs(e.clientX - start.x) > 8) decide(); });
-  input.addEventListener("pointerup", decide);
-  input.addEventListener("pointercancel", () => {
-    if (!start) return;
+  const undo = () => {
     input.value = start.value;
     start = null;
     fillTrack(input);
+  };
+  input.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== start?.id) return;
+    const [dx, dy] = moved(e);
+    if (dx > 8 && dx > dy) accept();
   });
+  input.addEventListener("pointerup", (e) => { if (e.pointerId === start?.id) (moved(e)[1] > 8 ? undo : accept)(); });
+  input.addEventListener("pointercancel", (e) => { if (e.pointerId === start?.id) undo(); });
   input.addEventListener("input", () => (start ? fillTrack(input) : apply()));
 }
 
