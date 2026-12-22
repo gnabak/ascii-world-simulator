@@ -16,13 +16,27 @@ use syn::visit::Visit;
 
 const LOCK: &str = "contracts.lock";
 
-/// The workspace `cargo xtask` was run in. Cargo sets `CARGO_MANIFEST_DIR` when
-/// it runs a program too; the path compiled in is only a fallback, because
-/// checkouts sharing a target directory also share this binary, and it would
-/// then check the checkout it was built from.
+/// The workspace this binary was built from; `main` makes sure that it is also
+/// the one it is run in.
 fn root() -> PathBuf {
-    let xtask = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
-    Path::new(&xtask).parent().expect("xtask lives in the workspace").to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask lives in the workspace").to_path_buf()
+}
+
+/// Fails unless cargo runs this binary (`here` is the `CARGO_MANIFEST_DIR` it
+/// sets) from the checkout it was `built` in. Checkouts that share a target
+/// directory share the binary too, and one would silently check the other.
+fn same_checkout(here: Option<&Path>, built: &Path) -> Result<(), String> {
+    let Some(here) = here else { return Err("run it as `cargo xtask <command>`".into()) };
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    if real(here) == real(built) {
+        return Ok(());
+    }
+    Err(format!(
+        "this binary was built for {}, not {}. Give each checkout its own CARGO_TARGET_DIR \
+         (or, after moving a checkout, run `cargo clean -p xtask`).",
+        built.display(),
+        here.display()
+    ))
 }
 
 /// Files under `dir`, sorted, skipping directories whose name is in `skip`.
@@ -311,7 +325,10 @@ fn lock_guard(base: &str) -> ExitCode {
 fn sh(cmd: &str, args: &[&str], env: &[(&str, &str)]) -> bool {
     println!("$ {cmd} {}", args.join(" "));
     let mut c = Command::new(cmd);
-    c.args(args).current_dir(root());
+    // Always build in this checkout: from a shared target or build directory,
+    // cargo can take another checkout's tests for fresh and run those instead.
+    let target = root().join("target");
+    c.args(args).current_dir(root()).env("CARGO_TARGET_DIR", &target).env("CARGO_BUILD_BUILD_DIR", &target);
     for (k, v) in env {
         c.env(k, v);
     }
@@ -319,6 +336,11 @@ fn sh(cmd: &str, args: &[&str], env: &[(&str, &str)]) -> bool {
 }
 
 fn main() -> ExitCode {
+    let here = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    if let Err(e) = same_checkout(here.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR"))) {
+        eprintln!("xtask: {e}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["lock"] => lock(false),
@@ -371,6 +393,17 @@ mod tests {
         trait T { #[requires(z > 3)] fn d(&self, z: u32) {} }
         impl Invariant for S { fn invariant(&self) -> bool { true } }
     "#;
+
+    #[test]
+    fn only_its_own_checkout_is_accepted() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(same_checkout(Some(here), here).is_ok());
+        assert!(same_checkout(Some(&here.join("../xtask")), here).is_ok(), "another spelling of the same path");
+        assert!(same_checkout(Some(Path::new("/other/xtask")), here).is_err());
+        assert!(same_checkout(None, here).is_err(), "run without cargo");
+        let gone = Path::new("/no/such/checkout/xtask");
+        assert!(same_checkout(Some(here), gone).is_err(), "built in a checkout that is gone");
+    }
 
     #[test]
     fn visitor_records_every_contract_form() {
