@@ -33,13 +33,13 @@ fn the_two_suns_keep_their_distance_and_period() {
         let d = gap(&e.bodies()[0], &e.bodies()[1]);
         assert!((d - 1.0).abs() < 1e-3, "{d} apart after {} years", e.time());
     }
-    // A tick is 0.0002 years, in which a sun moves about 0.001 units.
+    // A tick is 0.0002 years, in which this sun moves about 0.0006 units.
     let p = e.bodies()[0].p;
     assert!((p[0] - start[0]).hypot(p[1] - start[1]) < 0.005, "back at {p:?}, not {start:?}");
 }
 
-/// Every asteroid starts on the orbit its energy says: 1.2 to 2.9 units wide
-/// and nearly round.
+/// Every asteroid starts on a nearly round orbit whose semi-major axis (half
+/// its width) is 1.2 to 2.9 units.
 #[test]
 fn asteroids_start_on_nearly_round_orbits() {
     let e = orbits(&[scene("belt"), ("mass", ParamValue::Float(0.0))]);
@@ -54,7 +54,7 @@ fn asteroids_start_on_nearly_round_orbits() {
         assert!((1.2..=2.9).contains(&a) && round <= 0.08 + 1e-9 && spin > 0.0, "a {a}, e {round}, spin {spin}");
         wide = (wide.0.min(a), wide.1.max(a));
     }
-    assert!(wide.0 < 1.3 && wide.1 > 2.8, "the belt spans only {wide:?}");
+    assert!(wide.0 < 1.3 && wide.1 > 2.8, "the semi-major axes span only {wide:?}");
 }
 
 /// The step is short enough for a planet to be where Kepler's laws put it:
@@ -79,7 +79,7 @@ fn the_step_is_fine_enough() {
     assert!(off < 0.01, "{off} off after 100 years");
 }
 
-/// A trail is brightest next to its body and fades towards its old end.
+/// A trail gets lighter and brighter from its old end to its body.
 #[test]
 fn trails_fade_with_age() {
     let mut e = orbits(&[("trail", ParamValue::Float(4.0))]);
@@ -93,31 +93,33 @@ fn trails_fade_with_age() {
     let view = View::fit(w.x_min, w.x_max, w.y_min, w.y_max, 640, 400, 1.0);
     e.draw(&mut r, &view);
     let light = |c: Rgb| c.r as u32 + c.g as u32 + c.b as u32;
-    // The outer planet's path does not cross itself in 4 years. The newest
-    // tenth is skipped: the planet itself covers part of it.
-    let seen: Vec<u32> = (0..9)
+    // The outer planet's path does not cross itself in 4 years. The samples
+    // stop at 96% of it, just before the planet's own disc. A position can
+    // fall beside the one-pixel line, so the pixels around it count too.
+    let seen: Vec<(u32, f32)> = (1..=12)
         .map(|k| {
-            let (x, y) = view.to_px(path[k * path.len() / 10 + 20][0], path[k * path.len() / 10 + 20][1]);
-            light(r.color_at(x as usize, y as usize).expect("trail"))
+            let [x, y] = path[k * path.len() * 8 / 100 - 1];
+            let (x, y) = view.to_px(x, y);
+            let around = (0..9).map(|n| (x as usize + n % 3 - 1, y as usize + n / 3 - 1));
+            let best = around.max_by(|a, b| r.get(a.0, a.1).total_cmp(&r.get(b.0, b.1))).unwrap();
+            (r.color_at(best.0, best.1).map_or(0, light), r.get(best.0, best.1))
         })
         .collect();
-    assert!(seen.windows(2).all(|w| w[1] > w[0]), "light along the trail, oldest first: {seen:?}");
+    assert!(seen.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1), "colour and brightness by age: {seen:?}");
 }
 
-/// Suns reach 0.08 units and planets 0.02: no two bodies get closer than
-/// their reaches allow without merging, and none merge from further away.
+/// The sun reaches 0.08 units and a planet 0.02: at the end of every tick all
+/// bodies are at least their reaches apart, and none merged from further away.
 #[test]
 fn bodies_merge_when_they_touch_and_not_before() {
-    let reach = |b: &Body| match b.kind {
-        Kind::Star => 0.08,
-        Kind::Planet => 0.02,
-        Kind::Asteroid => 0.0,
-    };
+    let reach = |b: &Body| if b.kind == Kind::Star { 0.08 } else { 0.02 };
     let mut merged = [0; 2];
-    // Masses at which something collides within 15 years.
-    for mass in [65, 73, 83, 86] {
-        let mut e = orbits(&[("mass", ParamValue::Float(mass as f64)), ("timescale", ParamValue::Float(0.5))]);
-        while e.time() < 15.0 {
+    // Planets collide early at 65 and 73 times the mass. At 86 one falls into
+    // the sun, the only mass from 40 to 100 where that happens so soon.
+    for (mass, years) in [(65, 7.0), (73, 10.0), (86, 10.0)] {
+        // Short ticks, so that little happens unseen between two of them.
+        let mut e = orbits(&[("mass", ParamValue::Float(mass as f64)), ("timescale", ParamValue::Float(0.05))]);
+        while e.time() < years {
             let before = e.bodies().to_vec();
             e.step(META.dt);
             let pairs = |b: &[Body]| (0..b.len()).flat_map(|i| (0..i).map(move |j| (j, i))).collect::<Vec<_>>();
@@ -132,7 +134,7 @@ fn bodies_merge_when_they_touch_and_not_before() {
                 let room = |&(i, j): &(usize, usize)| {
                     let (a, b): (&Body, &Body) = (&before[i], &before[j]);
                     let speed = (a.v[0] - b.v[0]).hypot(a.v[1] - b.v[1]);
-                    gap(a, b) - reach(a) - reach(b) - 1.5 * speed * 0.5 * META.dt
+                    gap(a, b) - reach(a) - reach(b) - 1.5 * speed * 0.05 * META.dt
                 };
                 let pair = pairs(&before).into_iter().min_by(|a, b| room(a).total_cmp(&room(b))).unwrap();
                 assert!(room(&pair) <= 0.0, "mass {mass}: merged from {} too far away", room(&pair));

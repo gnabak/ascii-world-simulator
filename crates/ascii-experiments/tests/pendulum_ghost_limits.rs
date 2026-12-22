@@ -41,7 +41,7 @@ fn ghosts_freeze_at_1000_times_the_main_runs_energy() {
             }
             e.step(0.3);
             let (sys, n) = (e.system(), e.substeps());
-            for (s, froze) in &mut by_hand {
+            for (i, (s, froze)) in by_hand.iter_mut().enumerate() {
                 for _ in 0..n {
                     if froze.is_some() {
                         break;
@@ -50,10 +50,10 @@ fn ghosts_freeze_at_1000_times_the_main_runs_energy() {
                     let part = sys.energy(&next).abs() / limit;
                     if next.is_finite() && part <= 1.0 {
                         *s = next;
-                        just_kept += usize::from(part > 0.9);
+                        just_kept += usize::from(i > 0 && part > 0.9);
                     } else {
                         *froze = Some(step);
-                        just_froze += usize::from(part < 1.1);
+                        just_froze += usize::from(i > 0 && part < 1.1);
                     }
                 }
             }
@@ -68,6 +68,6 @@ fn ghosts_freeze_at_1000_times_the_main_runs_energy() {
         }
         apart += by_hand[1..].iter().filter(|b| b.1 != by_hand[0].1).count();
     }
-    assert!(just_kept > 0 && just_froze > 0, "no case comes within a tenth of the limit: {just_kept}, {just_froze}");
+    assert!(just_kept > 0 && just_froze > 0, "no ghost comes within a tenth of the limit: {just_kept}, {just_froze}");
     assert!(apart > 0, "every ghost froze together with the main run");
 }
