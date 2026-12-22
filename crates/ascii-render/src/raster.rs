@@ -107,8 +107,9 @@ impl Raster {
         let gradient = if dx.abs() < 1e-12 { 0.0 } else { (y1 - y0) / dx };
         // End columns are rounded, so a line lights the column nearest each
         // end even past it, and chained segments light every joint twice.
-        let xs = x0.round() as i64;
-        let xe = x1.round() as i64;
+        // Halves round up, also below zero, so an end at 0 lights column 0.
+        let xs = (x0 + 0.5).floor() as i64;
+        let xe = (x1 + 0.5).floor() as i64;
         for xi in xs..=xe {
             let y = y0 + gradient * (xi as f64 - x0);
             let yf = y.floor();
@@ -133,7 +134,7 @@ impl Raster {
     /// unbroken in the threshold modes: [`Raster::line`] splits its brightness
     /// between two rows, which can leave both below the threshold. With an end
     /// astronomically far away (from about 1e13) rounding can cost part of the
-    /// line; `View::to_px` keeps experiments well below that.
+    /// line; experiments draw small worlds in fixed views, far below that.
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && (0.0..=1.0).contains(&value))]
     #[ensures(|_: &()| self.invariant())]
@@ -196,7 +197,7 @@ impl Raster {
                 if d <= 1.0 {
                     let w = 1.0 - (1.0 - edge) * d as f32;
                     self.add(px, py, value * w, color);
-                    lit = true;
+                    lit |= w > 0.0;
                 }
             }
         }
