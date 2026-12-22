@@ -1,6 +1,6 @@
 # ascii-world-simulator
 
-Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in [Cascadia Mono](https://github.com/microsoft/cascadia-code) with braille, block and box glyphs drawn in code.
+Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in braille.
 
 **Live:** https://gnabak.github.io/ascii-world-simulator/
 
@@ -57,4 +57,4 @@ See [AGENTS.md](AGENTS.md) for how to work in the repo and [CLAUDE.md](CLAUDE.md
 
 ## Licence
 
-MIT. Cascadia Mono is under the SIL Open Font License 1.1 (`crates/ascii-web/www/fonts/`).
+MIT. The website's fonts, Cascadia Mono and Atkinson Hyperlegible Next, are under the SIL Open Font License 1.1 (`crates/ascii-web/www/fonts/`).

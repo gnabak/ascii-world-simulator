@@ -29,8 +29,8 @@ const THUMBS = {
 const $ = (id) => document.getElementById(id);
 const hex = (c) => "#" + c.toString(16).padStart(6, "0");
 
-// Dim colours, such as old trail points, are raised to at least about 3:1
-// against BG. Contrast c becomes 2.4 c^0.67: brighter stays brighter, so
+// Dim colours, such as old trail points, are raised: the dimmest that the
+// experiments use reach 3:1 against BG. Contrast c becomes 2.6 c^0.67: brighter stays brighter, so
 // trails still fade, and the brightest colours hardly change.
 const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const encoded = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
@@ -42,7 +42,7 @@ function lift(c) {
   let css = lifted.get(c);
   if (css) return css;
   const from = rgb(c), had = luminance(from);
-  const want = Math.max(had, 2.4 * ((had + 0.05) / DARK) ** 0.67 * DARK - 0.05);
+  const want = Math.max(had, 2.6 * ((had + 0.05) / DARK) ** 0.67 * DARK - 0.05);
   const up = had > 0 ? want / had : 1;
   css = `rgb(${from.map((v) => Math.round(255 * encoded(Math.min(1, v * up))))})`;
   if (lifted.size > 20000) lifted.clear();
@@ -233,13 +233,12 @@ async function main() {
         fillTrack(input);
       };
       show(p.value);
-      input.oninput = () => {
+      onSlide(input, () => {
         try { app.set_param(p.key, input.value); show(input.value); }
         catch { out.textContent = "invalid"; return; }
         syncUrl();
         paint();
-      };
-      keepOnScroll(input);
+      });
       row.append(label, out, input);
     } else if (p.kind === "bool") {
       input = Object.assign(document.createElement("input"), { type: "checkbox", checked: p.value });
@@ -274,8 +273,7 @@ async function main() {
   $("step").onclick = () => { app.step_once(); paint(); };
   $("reset").onclick = () => { app.reset(); paint(); };
   $("reseed").onclick = () => { app.reseed(BigInt(Math.floor(Math.random() * 2 ** 32))); syncUrl(); paint(); };
-  $("speed").oninput = () => setSpeed(Number($("speed").value));
-  keepOnScroll($("speed"));
+  onSlide($("speed"), () => setSpeed(Number($("speed").value)));
   setSpeed(app.speed());
   $("copy").onclick = async () => {
     // Built from the app, not location.href, which may lag a moment behind (see syncUrl).
@@ -285,12 +283,15 @@ async function main() {
     setTimeout(() => ($("copy").textContent = "Copy link"), 1500);
   };
 
+  let tabbed = false; // the focus was moved by keyboard, not by a click
+  window.addEventListener("pointerdown", () => (tabbed = false), true);
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") tabbed = true;
     if (e.target.closest("input, select, textarea")) return;
     // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Space on a button reached by keyboard presses that button.
-    if (e.key === " " && e.target.matches("button:focus-visible, a:focus-visible")) return;
+    if (e.key === " " && tabbed && e.target.matches("button, a")) return;
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
       case ".": $("step").click(); break;
@@ -335,16 +336,29 @@ function fillTrack(input) {
   input.style.setProperty("--at", `calc(14px + ${at} * (100% - 28px))`);
 }
 
-// A touch that turns into a page scroll ends in pointercancel: undo whatever
-// the slider did in between.
-function keepOnScroll(input) {
-  let before = input.value;
-  input.addEventListener("pointerdown", () => (before = input.value));
-  input.addEventListener("pointercancel", () => {
-    if (input.value === before) return;
-    input.value = before;
-    input.dispatchEvent(new Event("input"));
+// Calls `apply` when the user changes the slider. Setting a parameter can
+// restart the simulation, so a touch counts only once it is a sideways drag
+// or a finished tap: a page scroll that begins on a slider ends in
+// pointercancel and puts the slider back.
+function onSlide(input, apply) {
+  let start = null; // of a touch not yet decided
+  input.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") start = { x: e.clientX, value: input.value };
   });
+  const decide = () => {
+    const changed = start && input.value !== start.value;
+    start = null;
+    if (changed) apply();
+  };
+  input.addEventListener("pointermove", (e) => { if (start && Math.abs(e.clientX - start.x) > 8) decide(); });
+  input.addEventListener("pointerup", decide);
+  input.addEventListener("pointercancel", () => {
+    if (!start) return;
+    input.value = start.value;
+    start = null;
+    fillTrack(input);
+  });
+  input.addEventListener("input", () => (start ? fillTrack(input) : apply()));
 }
 
 function thumbnail(lines, color) {
