@@ -16,8 +16,13 @@ use syn::visit::Visit;
 
 const LOCK: &str = "contracts.lock";
 
+/// The workspace `cargo xtask` was run in. Cargo sets `CARGO_MANIFEST_DIR` when
+/// it runs a program too; the path compiled in is only a fallback, because
+/// checkouts sharing a target directory also share this binary, and it would
+/// then check the checkout it was built from.
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask lives in the workspace").to_path_buf()
+    let xtask = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    Path::new(&xtask).parent().expect("xtask lives in the workspace").to_path_buf()
 }
 
 /// Files under `dir`, sorted, skipping directories whose name is in `skip`.
