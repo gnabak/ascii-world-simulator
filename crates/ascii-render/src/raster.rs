@@ -131,7 +131,9 @@ impl Raster {
     /// raises pixels to `value` rather than adding to them, so chained strokes
     /// have no bright joints. Use it for anything dimmer than 1 that must stay
     /// unbroken in the threshold modes: [`Raster::line`] splits its brightness
-    /// between two rows, which can leave both below the threshold.
+    /// between two rows, which can leave both below the threshold. With an end
+    /// astronomically far away (from about 1e13) rounding can cost part of the
+    /// line; `View::to_px` keeps experiments well below that.
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && (0.0..=1.0).contains(&value))]
     #[ensures(|_: &()| self.invariant())]
