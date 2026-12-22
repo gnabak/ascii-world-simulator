@@ -291,8 +291,8 @@ impl Waves {
                 }
             }
         }
-        // A point source sits on a corner of the grid and drives the four
-        // cells around it, so its waves are centred on its marker.
+        // At the slider's steps a point source sits on a corner of the grid.
+        // It drives the four cells around it, so its waves are centred on it.
         for (x, y) in self.sources() {
             let (a, b) = (H / 2.0, -H / 2.0);
             self.driven.extend([(a, a), (a, b), (b, a), (b, b)].map(|d| Waves::cell(x + d.0, y + d.1)));
@@ -308,8 +308,8 @@ impl Waves {
     fn advance(&mut self, dt: f64) {
         let (c, damping) = (self.params.float("c"), self.params.float("damping"));
         let k2 = (c * dt / H).powi(2);
-        // A line source of strength 2cω/h sends out waves about 1 high (more
-        // at 2 cm, where the grid is coarse); a point source is set to give
+        // A line source of strength 2cω/h sends out waves about 1 high (up to a
+        // fifth more at 2 cm, where the grid is coarse, and less at 8 cm); a point source is set to give
         // about 0.7 one wavelength away, from four cells.
         let omega = TAU * self.frequency();
         let push = if self.sources().is_empty() { 2.0 * c * omega / H } else { 2.25 * c * c / (H * H) };
@@ -325,8 +325,11 @@ impl Waves {
             // Flow from each neighbour, none from a wall.
             let (l, r, d, a, h) = (i - 1, i + 1, i - NX, i + NX, u[i]);
             let flow = o[l] * (u[l] - h) + o[r] * (u[r] - h) + o[d] * (u[d] - h) + o[a] * (u[a] - h);
-            let g = (damping + c * self.sponge[i]) * dt;
-            let next = (2.0 * h - (1.0 - g) * self.before[i] + k2 * flow - ebb) / (1.0 + g);
+            // The margin slows the water down and pulls it back to level 0:
+            // u_tt + 2σu_t + σ²u. Without the pull, rain would raise the level.
+            let soak = c * self.sponge[i] * dt;
+            let g = damping * dt + soak;
+            let next = (2.0 * h - (1.0 - g) * self.before[i] + k2 * flow - soak * soak * h - ebb) / (1.0 + g);
             // Drop the vanishing front of a wave: denormal numbers are slow.
             self.before[i] = if next < 1e-30 && next > -1e-30 { 0.0 } else { next };
         }

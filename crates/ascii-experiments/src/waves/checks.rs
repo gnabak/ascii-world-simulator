@@ -15,6 +15,7 @@ pub static CHECKS: &[Check] = &[
     },
     Check { name: "in a closed tank without damping a splash keeps its energy and its water", run: energy_kept },
     Check { name: "a driven closed tank keeps its mean level, also when the wave speed changes", run: level_kept },
+    Check { name: "with absorbing edges water that stands too high runs off within 20 s", run: level_returns },
     Check { name: "the slits and sources make a pattern symmetric about the middle", run: symmetric },
     Check { name: "damping γ makes the energy fall as exp(−2γt)", run: damping },
     Check { name: "absorbing edges let a splash out: under 0.1% of its energy stays", run: edges_absorb },
@@ -148,8 +149,8 @@ fn energy_kept() -> CheckResult {
 fn level_kept() -> CheckResult {
     // Unbalanced pushes would move the level steadily, so 5 s is enough to
     // see them: before the drive was balanced it rose by 0.2 in that time.
-    for name in ["double-slit", "two-sources", "rain"] {
-        let mut e = tank(&[scene(name), REFLECT, ("damping", f(0.0)), ("rain", f(10.0))]);
+    for (name, damping) in [("double-slit", 0.0), ("two-sources", 0.0), ("rain", 0.0), ("one-source", 2.0)] {
+        let mut e = tank(&[scene(name), REFLECT, ("damping", f(damping)), ("rain", f(10.0))]);
         for (c, seconds) in [(15.0, 2.0), (40.0, 3.0)] {
             e.set_param("c", f(c)).map_err(|err| format!("{err:?}"))?;
             run(&mut e, seconds);
@@ -161,6 +162,18 @@ fn level_kept() -> CheckResult {
     let mut e = tank(&[scene("rain"), REFLECT]);
     e.splash(0.3, HEIGHT);
     ensure(e.energy() > 1.0 && total(&e).abs() < 1e-9, || format!("a drop at the edge adds {}", total(&e)))
+}
+
+fn level_returns() -> CheckResult {
+    // Water 1 too high everywhere, as if a lot of rain had raised it. Damping
+    // stops the tank from sloshing, but does not bring a level down by itself.
+    let mut e = tank(&[scene("rain"), ("rain", f(0.0)), ("damping", f(0.5))]);
+    for (u, open) in e.now.iter_mut().chain(&mut e.before).zip(e.open.iter().cycle()) {
+        *u = *open;
+    }
+    run(&mut e, 20.0);
+    let mean = total(&e) / ((WIDTH / H) * (HEIGHT / H));
+    ensure(mean.abs() < 0.01, || format!("the level is still {mean:.4} after 20 s"))
 }
 
 fn symmetric() -> CheckResult {
