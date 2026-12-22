@@ -28,8 +28,7 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 | `lorenz` | Lorenz attractor: tiny differences grow until the runs part |
 | `waves` | Wave tank: slits, interference, reflections and rain |
 | `orbits` | Planets under gravity: calm, colliding, in a figure eight or around two suns |
-
-Planned: reaction-diffusion.
+| `reaction` | Reaction-diffusion: coral, dividing dots, mazes, holes and waves |
 
 ## Try it locally
 
