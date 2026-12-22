@@ -190,7 +190,9 @@ impl Experiment for Reaction {
         &META
     }
 
-    /// Food everywhere, and `blobs` drops of v at places set by the seed.
+    /// Food everywhere, and `blobs` round drops of v at places set by the
+    /// seed. A drop is slightly uneven: a perfectly even one can settle into
+    /// a ring that never divides.
     fn reset(&mut self, params: &ParamValues, seed: u64) {
         self.params = params.clone();
         self.seed = seed;
@@ -200,25 +202,26 @@ impl Experiment for Reaction {
         (self.next_u, self.next_v) = (vec![1.0; n], vec![0.0; n]);
         let mut rng = Pcg32::new(seed);
         for _ in 0..params.int("blobs") {
-            let (cx, cy, r) = (rng.range(0.0, NX as f64), rng.range(0.0, NY as f64), rng.range(2.5, 5.0));
-            for dy in 0..=2 * r as usize {
-                for dx in 0..=2 * r as usize {
-                    let (ox, oy) = (dx as f64 - r, dy as f64 - r);
+            let (cx, cy, r) = (rng.range(0.0, NX as f64), rng.range(0.0, NY as f64), rng.range(3.0, 4.0));
+            // Every cell whose centre is within r of the drop's.
+            for y in (cy - r).floor() as i64..=(cy + r) as i64 {
+                for x in (cx - r).floor() as i64..=(cx + r) as i64 {
+                    let (ox, oy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
                     if ox * ox + oy * oy <= r * r {
-                        let wrap = |c: f64, n: usize| c.rem_euclid(n as f64) as usize % n;
-                        let i = at(wrap(cx + ox, NX), wrap(cy + oy, NY));
-                        (self.u[i], self.v[i]) = (0.5, 0.5);
+                        let i = at(x.rem_euclid(NX as i64) as usize, y.rem_euclid(NY as i64) as usize);
+                        (self.u[i], self.v[i]) = (0.5, rng.range(0.3, 0.5));
                     }
                 }
             }
         }
     }
 
-    /// New rates act on the pattern as it is; a new number of drops starts
-    /// over.
+    /// The feed and kill sliders act on the dish as it is. Another pattern or
+    /// number of drops starts over: most patterns die if the rates jump to
+    /// another's.
     fn set_param(&mut self, key: &str, value: ParamValue) -> Result<(), ParamError> {
         self.params.set(PARAMS, key, value)?;
-        if key == "blobs" {
+        if matches!(key, "pattern" | "blobs") {
             self.reset(&self.params.clone(), self.seed);
         }
         Ok(())

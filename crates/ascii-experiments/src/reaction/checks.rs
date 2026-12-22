@@ -4,25 +4,32 @@
 use super::{COVERED, META, NX, NY, PARAMS, Reaction, at, color};
 use crate::check::{Check, CheckResult, ensure};
 use ascii_core::{Experiment, ParamValue, ParamValues};
-use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_per_cell};
+use ascii_render::{CellGrid, Mode, Raster, Rgb, View, encode, pixel_aspect, pixels_per_cell};
 
 pub static CHECKS: &[Check] = &[
-    Check { name: "alone, v spreads at rate 1/2 and u at rate 1, the same in every direction", run: spreading },
-    Check { name: "each step's gain in u + v is what is fed less what is killed", run: balance },
+    Check {
+        name: "alone, v spreads at rate 1/2 and u at rate 1, by 0.2 to each side and 0.05 to each corner",
+        run: spreading,
+    },
+    Check {
+        name: "each named pattern has its rates, and each step gains what is fed less what is killed",
+        run: balance,
+    },
     Check { name: "the dish has no edges: a shifted start gives the same pattern, shifted", run: no_edges },
     Check {
         name: "after 6000 steps coral and maze are long shapes, dividing is separate dots, holes the reverse",
         run: shapes,
     },
     Check { name: "waves keep moving", run: moving },
-    Check { name: "one dividing drop becomes many", run: divides },
+    Check { name: "one dividing drop becomes many, from each of six seeds", run: divides },
+    Check { name: "the starting drops are round", run: round },
     Check {
         name: "at the ends of the feed and kill sliders u stays within 0 to 1, and v within 0 to 1.2",
         run: extremes,
     },
     Check { name: "killed fast, v dies out and the food comes back", run: dies },
     Check {
-        name: "the seed places the drops; rates act live and show in the HUD, new drops start over",
+        name: "the seed places the drops; sliders act live and show in the HUD; another pattern or new drops start over",
         run: live_changes,
     },
     Check { name: "the pattern shows in all three render modes at 80x24", run: renders },
@@ -68,13 +75,21 @@ fn spreading() -> CheckResult {
         e.v.fill(0.0);
         let c = if what == "u" { &mut e.u } else { &mut e.v };
         c[at(cx, cy)] = 1.0;
-        run(&mut e, 200);
         let pick = |u: f64, v: f64| if what == "u" { u } else { v };
+        run(&mut e, 1);
+        for (dx, dy, share) in
+            [(0, 1, 0.2), (1, 0, 0.2), (2, 1, 0.2), (1, 2, 0.2), (0, 0, 0.05), (2, 0, 0.05), (0, 2, 0.05), (2, 2, 0.05)]
+        {
+            let (u, v) = e.cell(cx + dx - 1, cy + dy - 1);
+            ensure((pick(u, v) - rate * share).abs() < 1e-12, || {
+                format!("{what}: {} went to ({dx}, {dy})", pick(u, v))
+            })?;
+        }
+        run(&mut e, 199);
         let total = sum(&e, |_, _, u, v| pick(u, v));
         let left: f64 = if what == "u" { 1.0 } else { (0..200).map(|_| 1.0 - kill).product() };
         ensure((total / left - 1.0).abs() < 1e-9, || format!("{what}: 1 became {total}, not {left}"))?;
-        // The nine-cell sum spreads by 0.6·rate per step along each axis
-        // and equally along the diagonals.
+        // Over many steps that spreads by 0.6·rate per step along any line.
         let along = |ax: f64, ay: f64| {
             sum(&e, |x, y, u, v| {
                 let d = ax * (x as f64 - cx as f64) + ay * (y as f64 - cy as f64);
@@ -91,10 +106,11 @@ fn spreading() -> CheckResult {
 }
 
 fn balance() -> CheckResult {
-    for name in NAMED {
+    let rates = [(0.0545, 0.062), (0.0367, 0.0649), (0.029, 0.057), (0.039, 0.058), (0.018, 0.051)];
+    for (name, (feed, kill)) in NAMED.into_iter().zip(rates) {
         let mut e = dish(&[pattern(name)], 0);
+        ensure(e.rates() == (feed, kill), || format!("{name} has rates {:?}", e.rates()))?;
         run(&mut e, 500);
-        let (feed, kill) = e.rates();
         for _ in 0..5 {
             let before = sum(&e, |_, _, u, v| u + v);
             let gain = sum(&e, |_, _, u, v| feed * (1.0 - u) - (feed + kill) * v);
@@ -181,11 +197,51 @@ fn moving() -> CheckResult {
 }
 
 fn divides() -> CheckResult {
-    let mut e = dish(&[pattern("dividing"), ("blobs", ParamValue::Int(1))], 0);
-    let count = |e: &Reaction| groups(e, |v| v > COVERED).len();
-    ensure(count(&e) == 1, || format!("{} dots at the start", count(&e)))?;
-    run(&mut e, 6000);
-    ensure(count(&e) >= 8, || format!("{} dots after 6000 steps", count(&e)))
+    for seed in 0..6 {
+        let mut e = dish(&[pattern("dividing"), ("blobs", ParamValue::Int(1))], seed);
+        let count = |e: &Reaction| groups(e, |v| v > COVERED).len();
+        ensure(count(&e) == 1, || format!("seed {seed}: {} dots at the start", count(&e)))?;
+        run(&mut e, 5000);
+        ensure(count(&e) >= 4, || format!("seed {seed}: {} dots after 5000 steps", count(&e)))?;
+    }
+    Ok(())
+}
+
+/// From a starting drop's middle, its furthest cell is at most 0.25 cells
+/// further out than the nearest cell outside it. One drop is too coarse to
+/// show more, so taken together 200 drops are also as wide as they are high
+/// and as large as discs with radii from 3 to 4.
+fn round() -> CheckResult {
+    let (mut whole, mut area, mut wide, mut high) = (0.0, 0.0, 0.0, 0.0);
+    for seed in 0..200 {
+        let e = dish(&[("blobs", ParamValue::Int(1))], seed);
+        let cells = |wet: bool| {
+            let all = (0..NY).flat_map(|y| (0..NX).map(move |x| (x, y)));
+            all.filter(|(x, y)| (e.cell(*x, *y).1 > 0.0) == wet).map(|(x, y)| (x as f64, y as f64)).collect::<Vec<_>>()
+        };
+        let (wet, dry) = (cells(true), cells(false));
+        let n = wet.len() as f64;
+        let mid = wet.iter().fold((0.0, 0.0), |m, c| (m.0 + c.0 / n, m.1 + c.1 / n));
+        let away = |c: &(f64, f64)| ((c.0 - mid.0).powi(2) + (c.1 - mid.1).powi(2)).sqrt();
+        let furthest = wet.iter().map(away).fold(0.0, f64::max);
+        // Leave out the few drops that wrap round an edge.
+        if furthest > 20.0 {
+            continue;
+        }
+        whole += 1.0;
+        area += n;
+        wide += wet.iter().map(|c| (c.0 - mid.0).powi(2)).sum::<f64>();
+        high += wet.iter().map(|c| (c.1 - mid.1).powi(2)).sum::<f64>();
+        let nearest = dry.iter().map(away).fold(f64::MAX, f64::min);
+        ensure(furthest - nearest < 0.25, || {
+            format!("seed {seed}: {n} cells, the furthest at {furthest:.2}, the nearest outside at {nearest:.2}")
+        })?;
+    }
+    // The mean of πr² for r spread evenly from 3 to 4 is 37π/3 = 38.7.
+    let (ratio, mean) = (wide / high, area / whole);
+    ensure(whole > 100.0 && (ratio - 1.0).abs() < 0.03 && (mean - 38.7).abs() < 2.0, || {
+        format!("{whole} drops: width against height {ratio:.3}, {mean:.1} cells on average")
+    })
 }
 
 fn extremes() -> CheckResult {
@@ -223,20 +279,28 @@ fn live_changes() -> CheckResult {
     set(&mut e, "rate", ParamValue::Int(7))?;
     e.step(META.dt);
     ensure(e.steps() == 10, || format!("{} steps after a tick at rate 7", e.steps()))?;
-    let shown: Vec<_> = e.metrics().iter().map(|m| (m.name, m.value)).collect();
+    let shown = |e: &Reaction, name: &str| e.metrics().iter().find(|m| m.name == name).map(|m| m.value);
     let lit = sum(&e, |_, _, _, v| if v > COVERED { 1.0 } else { 0.0 });
     let covered = 100.0 * (lit / (NX * NY) as f64);
-    ensure(shown == [("steps", 10.0), ("feed", 0.0545), ("kill", 0.062), ("covered", covered)] && lit > 0.0, || {
-        format!("the HUD shows {shown:?}")
-    })?;
+    for (name, value) in [("steps", 10.0), ("feed", 0.0545), ("kill", 0.062), ("covered", covered)] {
+        ensure(lit > 0.0 && shown(&e, name) == Some(value), || format!("the HUD's {name} is {:?}", shown(&e, name)))?;
+    }
     let before = e.state();
     for (key, v) in [("feed", 0.02), ("kill", 0.05)] {
         set(&mut e, key, ParamValue::Float(v))?;
     }
     ensure(e.rates() == (0.0545, 0.062), || format!("the sliders changed coral to {:?}", e.rates()))?;
-    let (key, v) = pattern("custom");
-    set(&mut e, key, v)?;
-    ensure(e.rates() == (0.02, 0.05) && e.state() == before, || "custom rates disturbed the dish".into())?;
+    ensure(e.state() == before, || "a slider disturbed the dish".into())?;
+    // Another pattern starts over with the same seed; the sliders do not.
+    for name in ["custom", "maze", "coral", "custom"] {
+        let (key, v) = pattern(name);
+        set(&mut e, key, v)?;
+        ensure(same(&e, &Reaction::new(&e.params, 1)) && e.steps() == 0, || format!("{name} did not start over"))?;
+        run(&mut e, 5);
+    }
+    let before = e.state();
+    set(&mut e, "feed", ParamValue::Float(0.04))?;
+    ensure(e.rates() == (0.04, 0.05) && e.state() == before, || "a slider disturbed the custom dish".into())?;
     set(&mut e, "blobs", ParamValue::Int(3))?;
     ensure(e.steps() == 0 && same(&e, &Reaction::new(&e.params, 1)), || "new drops did not start over".into())
 }
@@ -277,6 +341,7 @@ fn renders() -> CheckResult {
             ensure(shown > 100, || format!("{what}: only {shown} cells drawn"))?;
         }
     }
+    ensure(color(0.25) == Rgb::new(140, 100, 80), || format!("a quarter is {:?}", color(0.25)))?;
     let (none, lots) = (color(0.0), color(1.0));
     ensure(lots.r > none.r + 100 && lots.g > none.g + 100, || format!("colours {none:?} and {lots:?}"))
 }
