@@ -28,6 +28,15 @@ check(chars.some((c) => c !== 32), "blank frame");
 const info = JSON.parse(app.params_json());
 check(info.id === "ball" && info.params.length > 0, "params_json");
 check(JSON.parse(WebApp.experiments_json()).some((e) => e.id === "ball"), "experiments_json");
+// Every experiment draws in the browser build, the pendulum also side by side.
+for (const q of [...JSON.parse(WebApp.experiments_json()).map((e) => `exp=${e.id}`), "exp=pendulum&versus=euler"]) {
+  const a = new WebApp(`?${q}`);
+  a.resize(60, 20, 0.5);
+  for (let i = 0; i < 30; i++) a.frame(1 / 60);
+  check(a.tick() > 0n && a.chars().some((c) => c !== 32), `${q}: blank after 30 frames`);
+  check(!/NaN|inf|diverged/.test(a.hud()), `${q}: HUD ${a.hud()}`);
+  check(q.split("&").every((kv) => a.query().split("&").includes(kv)), `${q} came back as ${a.query()}`);
+}
 app.reseed(9n);
 check(app.query().includes("seed=9"), "reseed");
 let threw = false;
