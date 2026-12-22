@@ -70,11 +70,16 @@ fn a_run_freezes_at_1000_times_its_energy() {
             for g_off_after in [usize::MAX, 5, 7, 8, 10, 17, 30, 50] {
                 let angles = [("a1", f(start as f64)), ("a2", f(start as f64))];
                 let mut e = pendulum(&[angles[0], angles[1], ("method", choice(method)), ("versus", choice(versus))]);
+                // Each side's integrator on its own, with the comparison off.
+                let mut alone = [method, versus - 1]
+                    .map(|m| pendulum(&[angles[0], angles[1], ("method", choice(m)), ("ghosts", ParamValue::Int(0))]));
                 let first = e.main();
                 let mut by_hand = hows.map(|how| ByHand::new(&e.system(), how, first));
                 for step in 0..400 {
                     if step == g_off_after {
-                        e.set_param("g", f(0.0)).unwrap();
+                        for e in alone.iter_mut().chain([&mut e]) {
+                            e.set_param("g", f(0.0)).unwrap();
+                        }
                         let now: Vec<_> = e.runs().collect();
                         for (h, s) in by_hand.iter_mut().zip(now) {
                             // A frozen run stays frozen, with a new limit.
@@ -88,6 +93,11 @@ fn a_run_freezes_at_1000_times_its_energy() {
                     let what = format!("{hows:?} from {start}°, g off after {g_off_after}, step {step}");
                     assert_eq!(got, by_hand.each_ref().map(|h| bits(h.s)), "{what}");
                     assert_eq!(e.diverged(), by_hand.iter().filter(|h| h.froze_at.is_some()).count(), "{what}");
+                    for (a, h) in alone.iter_mut().zip(&by_hand) {
+                        a.step(0.3);
+                        let got = (bits(a.main()), a.diverged());
+                        assert_eq!(got, (bits(h.s), usize::from(h.froze_at.is_some())), "alone, {what}");
+                    }
                 }
                 let off = usize::from(g_off_after != usize::MAX);
                 for (h, other) in [(0, 1), (1, 0)].map(|(a, b)| (&by_hand[a], &by_hand[b])) {
@@ -102,8 +112,8 @@ fn a_run_freezes_at_1000_times_its_energy() {
         }
     }
     // The cases pin the limit to within a tenth from below and above, with
-    // gravity on and after it goes off, and some runs
-    // freeze at an energy the other side's limit would have allowed.
+    // gravity on and after it goes off, and some runs freeze at an energy the
+    // other side's limit would have allowed.
     assert!(just_kept.iter().chain(&just_froze).all(|n| *n > 0), "kept {just_kept:?}, froze {just_froze:?}");
     assert!(between > 0, "no case tells the two sides' limits apart");
 }
