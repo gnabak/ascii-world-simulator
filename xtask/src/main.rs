@@ -6,8 +6,6 @@
 //!   `<base>` is gone: a contract or protected file was changed or removed.
 //!   Additions (new contracts, new test files) pass.
 //! * `bless` — regenerate golden frames.
-//! * `same-checkout` — do nothing if this binary was built in this checkout,
-//!   and fail if not (`bless` asks this before it writes).
 //! * `verify` — everything CI's `verify` job runs, locally.
 
 use quote::ToTokens;
@@ -346,6 +344,14 @@ fn sh(cmd: &str, args: &[&str], env: &[(&str, &str)]) -> bool {
     c.status().is_ok_and(|s| s.success())
 }
 
+/// Throws away built copies of the crates whose tests carry their checkout's
+/// path to the golden frames. In a `target` copied from another checkout,
+/// cargo can take the other's tests for up to date, and those would read or
+/// overwrite the other's frames.
+fn drop_foreign_tests() -> bool {
+    sh("cargo", &["clean", "-p", "ascii-experiments", "-p", "ascii-cli"], &[])
+}
+
 fn main() -> ExitCode {
     let here = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     if let Err(e) = same_checkout(here.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR"))) {
@@ -357,14 +363,8 @@ fn main() -> ExitCode {
         ["lock"] => lock(false),
         ["lock", "--check"] => lock(true),
         ["lock-guard", base] => lock_guard(base),
-        // Nothing to do: the check above has passed.
-        ["same-checkout"] => ExitCode::SUCCESS,
         ["bless"] => {
-            // `sh` builds in this checkout's own `target`. If that was copied
-            // from another checkout, its golden test can still be the other's
-            // and would overwrite the other's frames, so first ask an xtask
-            // built there whether it belongs here.
-            if sh("cargo", &["xtask", "same-checkout"], &[])
+            if drop_foreign_tests()
                 && sh("cargo", &["test", "-p", "ascii-experiments", "--test", "golden"], &[("BLESS", "1")])
             {
                 println!("golden frames updated; explain the change on a `Golden:` line in the commit message");
@@ -374,6 +374,9 @@ fn main() -> ExitCode {
             }
         }
         ["verify"] => {
+            if !drop_foreign_tests() {
+                return ExitCode::FAILURE;
+            }
             let steps: [(&str, &[&str]); 5] = [
                 ("cargo", &["fmt", "--all", "--check"]),
                 ("cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
