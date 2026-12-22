@@ -10,10 +10,12 @@ use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_pe
 pub static CHECKS: &[Check] = &[
     Check { name: "waves have the set wavelength and frequency to 2%", run: wavelength_and_frequency },
     Check {
-        name: "the plane wave is 1 high and a point source about 0.7 one wavelength away, for wavelengths of 3 cm or more",
+        name: "the plane wave is about 1 high and a point source about 0.7 one wavelength away, at wavelengths of 3 and 5 cm",
         run: strength,
     },
     Check { name: "in a closed tank without damping a splash keeps its energy and its water", run: energy_kept },
+    Check { name: "a driven closed tank keeps its mean level, also when the wave speed changes", run: level_kept },
+    Check { name: "the slits and sources make a pattern symmetric about the middle", run: symmetric },
     Check { name: "damping γ makes the energy fall as exp(−2γt)", run: damping },
     Check { name: "absorbing edges let a splash out: under 0.1% of its energy stays", run: edges_absorb },
     Check { name: "two slits: dark stripes where the paths differ by half a wavelength", run: fringes },
@@ -22,7 +24,10 @@ pub static CHECKS: &[Check] = &[
     Check { name: "rain depends on the seed, and only rain does", run: rain },
     Check { name: "wave settings change live; tank settings start the water again", run: live_changes },
     Check { name: "crests, walls and sources show in all three render modes at 80x24", run: renders },
-    Check { name: "at the extreme settings the water stays finite and bounded", run: extremes },
+    Check {
+        name: "at the extreme settings a closed tank stays finite and under 100 high for its first 1.5 s",
+        run: extremes,
+    },
 ];
 
 fn f(v: f64) -> ParamValue {
@@ -128,7 +133,7 @@ fn total(e: &Waves) -> f64 {
 }
 
 fn energy_kept() -> CheckResult {
-    let mut e = splashed(&[REFLECT]);
+    let mut e = splashed(&[REFLECT, ("damping", f(0.0))]);
     let (e0, w0) = (e.energy(), total(&e));
     ensure(e0 > 1.0 && w0.abs() < 0.01, || format!("splash has energy {e0} and adds {w0} of water"))?;
     for _ in 0..10 {
@@ -136,6 +141,37 @@ fn energy_kept() -> CheckResult {
         let (rel, water) = (e.energy() / e0 - 1.0, total(&e) - w0);
         ensure(rel.abs() < 1e-9, || format!("energy changed by {rel:e} by t = {}", e.time()))?;
         ensure(water.abs() < 1e-8, || format!("water changed by {water:e} by t = {}", e.time()))?;
+    }
+    Ok(())
+}
+
+fn level_kept() -> CheckResult {
+    // Unbalanced pushes would move the level steadily, so 5 s is enough to
+    // see them: before the drive was balanced it rose by 0.2 in that time.
+    for name in ["double-slit", "two-sources", "rain"] {
+        let mut e = tank(&[scene(name), REFLECT, ("damping", f(0.0)), ("rain", f(10.0))]);
+        for (c, seconds) in [(15.0, 2.0), (40.0, 3.0)] {
+            e.set_param("c", f(c)).map_err(|err| format!("{err:?}"))?;
+            run(&mut e, seconds);
+            let mean = total(&e) / ((WIDTH / H) * (HEIGHT / H));
+            ensure(mean.abs() < 1e-9, || format!("{name}: mean level {mean:e} at t = {:.1}", e.time()))?;
+        }
+    }
+    // A drop right at the edge adds no water either.
+    let mut e = tank(&[scene("rain"), REFLECT]);
+    e.splash(0.3, HEIGHT);
+    ensure(e.energy() > 1.0 && total(&e).abs() < 1e-9, || format!("a drop at the edge adds {}", total(&e)))
+}
+
+fn symmetric() -> CheckResult {
+    for name in ["double-slit", "single-slit", "two-sources", "one-source"] {
+        let mut e = tank(&[scene(name)]);
+        run(&mut e, 2.0);
+        for (i, j) in (0..(WIDTH / H) as usize).flat_map(|i| (0..(HEIGHT / H) as usize / 2).map(move |j| (i, j))) {
+            let (x, y) = ((i as f64 + 0.5) * H, (j as f64 + 0.5) * H);
+            let (low, high) = (e.height(x, y), e.height(x, HEIGHT - y));
+            ensure((low - high).abs() < 1e-9, || format!("{name}: {low} at ({x}, {y}) but {high} opposite"))?;
+        }
     }
     Ok(())
 }
@@ -153,7 +189,7 @@ fn damping() -> CheckResult {
 }
 
 fn edges_absorb() -> CheckResult {
-    let mut e = splashed(&[]);
+    let mut e = splashed(&[("damping", f(0.0))]);
     let e0 = e.energy();
     run(&mut e, 1.2 * (WIDTH + HEIGHT) / 15.0);
     let left = e.energy() / e0;

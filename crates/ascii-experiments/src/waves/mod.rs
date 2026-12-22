@@ -88,7 +88,7 @@ pub static PARAMS: &[ParamSpec] = &[
         key: "damping",
         label: "Damping",
         unit: "1/s",
-        kind: ParamKind::Float { min: 0.0, max: 2.0, step: 0.05, default: 0.0 },
+        kind: ParamKind::Float { min: 0.0, max: 2.0, step: 0.05, default: 0.1 },
     },
     ParamSpec {
         key: "rain",
@@ -128,6 +128,9 @@ pub struct Waves {
     sponge: Vec<f64>,
     /// Cells the drive pushes up and down.
     driven: Vec<usize>,
+    /// Water cells in a closed tank, which share out what the drive adds.
+    /// `None` with absorbing edges.
+    closed: Option<usize>,
     /// Phase of the drive (rad), and time (s).
     phase: f64,
     t: f64,
@@ -155,6 +158,7 @@ impl Waves {
             open: Vec::new(),
             sponge: Vec::new(),
             driven: Vec::new(),
+            closed: None,
             phase: 0.0,
             t: 0.0,
             rng: Pcg32::new(seed),
@@ -244,16 +248,21 @@ impl Waves {
     /// A drop falls at (x, y): a dip with a raised rim that adds no water.
     #[requires((0.0..=WIDTH).contains(&x) && (0.0..=HEIGHT).contains(&y))]
     pub fn splash(&mut self, x: f64, y: f64) {
+        let mut dips = Vec::new();
         for j in 0..NY {
             for i in 0..NX {
                 let q = ((centre(i) - x).powi(2) + (centre(j) - y).powi(2)) / (2.0 * 0.7 * 0.7);
-                if q < 20.0 {
-                    let k = j * NX + i;
-                    let dip = -DROP * (1.0 - q) * exp(-q) * self.open[k];
-                    self.now[k] += dip;
-                    self.before[k] += dip;
+                let k = j * NX + i;
+                if q < 20.0 && self.open[k] == 1.0 {
+                    dips.push((k, -DROP * (1.0 - q) * exp(-q)));
                 }
             }
+        }
+        // Next to a wall part of the rim is missing: spread the difference.
+        let extra = dips.iter().map(|d| d.1).sum::<f64>() / dips.len().max(1) as f64;
+        for (k, dip) in dips {
+            self.now[k] += dip - extra;
+            self.before[k] += dip - extra;
         }
     }
 
@@ -282,7 +291,15 @@ impl Waves {
                 }
             }
         }
-        self.driven.extend(self.sources().iter().map(|s| Waves::cell(s.0, s.1)));
+        // A point source sits on a corner of the grid and drives the four
+        // cells around it, so its waves are centred on its marker.
+        for (x, y) in self.sources() {
+            let (a, b) = (H / 2.0, -H / 2.0);
+            self.driven.extend([(a, a), (a, b), (b, a), (b, b)].map(|d| Waves::cell(x + d.0, y + d.1)));
+        }
+        let open = &self.open;
+        self.driven.retain(|&k| open[k] == 1.0);
+        self.closed = (!absorb).then(|| self.open.iter().filter(|o| **o == 1.0).count());
     }
 
     /// One leapfrog step. Stable while a wave crosses less than 1/√2 of a
@@ -291,6 +308,15 @@ impl Waves {
     fn advance(&mut self, dt: f64) {
         let (c, damping) = (self.params.float("c"), self.params.float("damping"));
         let k2 = (c * dt / H).powi(2);
+        // A line source of strength 2cω/h sends out waves about 1 high (more
+        // at 2 cm, where the grid is coarse); a point source is set to give
+        // about 0.7 one wavelength away, from four cells.
+        let omega = TAU * self.frequency();
+        let push = if self.sources().is_empty() { 2.0 * c * omega / H } else { 2.25 * c * c / (H * H) };
+        let kick = push * dt * dt * cos(self.phase);
+        // In a closed tank the drive only moves water: what it adds in one
+        // place is drawn evenly from the whole tank, or the level would rise.
+        let ebb = self.closed.map_or(0.0, |cells| kick * self.driven.len() as f64 / cells as f64);
         let (u, o) = (&self.now, &self.open);
         for i in NX..NX * (NY - 1) {
             if o[i] == 0.0 {
@@ -300,18 +326,13 @@ impl Waves {
             let (l, r, d, a, h) = (i - 1, i + 1, i - NX, i + NX, u[i]);
             let flow = o[l] * (u[l] - h) + o[r] * (u[r] - h) + o[d] * (u[d] - h) + o[a] * (u[a] - h);
             let g = (damping + c * self.sponge[i]) * dt;
-            let next = (2.0 * h - (1.0 - g) * self.before[i] + k2 * flow) / (1.0 + g);
+            let next = (2.0 * h - (1.0 - g) * self.before[i] + k2 * flow - ebb) / (1.0 + g);
             // Drop the vanishing front of a wave: denormal numbers are slow.
             self.before[i] = if next < 1e-30 && next > -1e-30 { 0.0 } else { next };
         }
         std::mem::swap(&mut self.now, &mut self.before);
-        // A line source of strength 2cω/h sends out waves 1 high (up to
-        // a fifth higher at 2 cm, which the grid barely resolves); a point
-        // source is set to give about 0.7 one wavelength away.
-        let omega = TAU * self.frequency();
-        let push = if self.sources().is_empty() { 2.0 * c * omega / H } else { 9.0 * c * c / (H * H) };
         for &i in &self.driven {
-            self.now[i] += push * dt * dt * cos(self.phase) * self.open[i];
+            self.now[i] += kick / (1.0 + damping * dt);
         }
         self.phase = (self.phase + omega * dt).rem_euclid(TAU);
         self.t += dt;
@@ -320,7 +341,7 @@ impl Waves {
 
 /// Squashes a height to −1 … 1 so faint far waves still show.
 fn squash(u: f64) -> f64 {
-    u / (u.abs() + 0.25)
+    u / (u.abs() + 0.2)
 }
 
 impl Experiment for Waves {
