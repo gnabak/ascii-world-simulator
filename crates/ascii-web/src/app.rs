@@ -22,12 +22,22 @@ fn pack(c: Option<ascii_render::Rgb>) -> u32 {
     c.map_or(NO_COLOR, |c| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32)
 }
 
+/// Name of the solid style: the cells of braille, drawn as filled squares.
+const SOLID: &str = "solid";
+
+/// Render mode for a name, and whether it is drawn solid.
+fn find_mode(name: &str) -> Option<(Mode, bool)> {
+    if name == SOLID { Some((Mode::Braille, true)) } else { Mode::from_name(name).map(|m| (m, false)) }
+}
+
 /// Everything the page shows: the experiment's runner, the render mode and
 /// the grid size, plus the last drawn frame.
 pub struct App {
     exp_id: &'static str,
     runner: Runner,
     mode: Mode,
+    /// The page fills each braille dot's whole square instead of a round dot.
+    solid: bool,
     cols: usize,
     rows: usize,
     cell_aspect: f64,
@@ -65,12 +75,13 @@ impl App {
             Some(s) => s.parse::<u64>().map_err(|_| format!("bad seed `{s}`"))?,
             None => 42,
         };
-        let mode = query_get(query, "mode").and_then(Mode::from_name).unwrap_or(Mode::Braille);
+        let (mode, solid) = query_get(query, "mode").and_then(find_mode).unwrap_or((Mode::Braille, false));
         let params = ParamValues::from_query(reg.meta.params, query).map_err(|e| e.to_string())?;
         let mut app = App {
             exp_id: reg.meta.id,
             runner: runner(reg, params, seed),
             mode,
+            solid,
             cols: 80,
             rows: 24,
             cell_aspect: 0.5,
@@ -100,7 +111,7 @@ impl App {
 
     /// The query string that reproduces the current run.
     pub fn to_query(&self) -> String {
-        let mut q = format!("exp={}&seed={}&mode={}", self.exp_id, self.runner.seed(), self.mode.name());
+        let mut q = format!("exp={}&seed={}&mode={}", self.exp_id, self.runner.seed(), self.mode());
         let p = self.runner.params().to_query(self.runner.experiment().meta().params);
         if !p.is_empty() {
             q.push('&');
@@ -195,13 +206,13 @@ impl App {
     }
 
     pub fn set_mode(&mut self, name: &str) -> Result<(), String> {
-        self.mode = Mode::from_name(name).ok_or(format!("unknown mode `{name}`"))?;
+        (self.mode, self.solid) = find_mode(name).ok_or(format!("unknown mode `{name}`"))?;
         self.redraw();
         Ok(())
     }
 
     pub fn mode(&self) -> &'static str {
-        self.mode.name()
+        if self.solid { SOLID } else { self.mode.name() }
     }
 
     /// Set a parameter from its text form (as typed in a control).
