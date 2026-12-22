@@ -20,7 +20,7 @@ use std::f64::consts::TAU;
 pub const G: f64 = TAU * TAU;
 
 /// Longest leapfrog step (years): 1/1920, over 1000 steps in the shortest
-/// orbit.
+/// starting orbit.
 const MAX_H: f64 = 1.0 / 1920.0;
 
 /// Most points kept in one body's trail.
@@ -111,7 +111,7 @@ pub struct Body {
     pub p: [f64; 2],
     pub v: [f64; 2],
     pub color: Rgb,
-    /// Recent positions, oldest first.
+    /// Recent times and positions as seen from the suns, oldest first.
     trail: VecDeque<(f64, [f64; 2])>,
 }
 
@@ -183,8 +183,24 @@ impl Orbits {
             FIGURE_EIGHT => 0.75,
             BINARY => 4.6,
             BELT => 4.0,
-            _ => 5.6,
+            _ => 6.0,
         }
+    }
+
+    /// The view follows the suns' centre of mass, not that of all bodies: that
+    /// one moves off with any planet thrown out for good.
+    #[ensures(|c: &[f64; 2]| c.iter().all(|v| v.is_finite()))]
+    fn camera(&self) -> [f64; 2] {
+        let suns = || self.bodies.iter().filter(|b| b.kind == Kind::Star);
+        let m: f64 = suns().map(|b| b.m).sum();
+        [0, 1].map(|k| suns().map(|b| b.m * b.p[k]).sum::<f64>() / m)
+    }
+
+    /// Where a body is drawn: x and y from the middle of the view, whose
+    /// height is 2.
+    pub fn on_screen(&self, b: &Body) -> [f64; 2] {
+        let c = self.camera();
+        [0, 1].map(|k| (b.p[k] - c[k]) / self.view_radius())
     }
 
     fn scene(params: &ParamValues, seed: u64) -> Vec<Body> {
@@ -261,8 +277,8 @@ impl Orbits {
         self.bodies.iter().fold((0.0, [0.0; 2]), |(m, p), b| (m + b.m, [p[0] + b.m * b.v[0], p[1] + b.m * b.v[1]]))
     }
 
-    /// Applies the planet mass, and moves the frame so that the centre of
-    /// mass rests in the middle of the view.
+    /// Applies the planet mass (the figure eight has no planets), and moves the
+    /// frame so that the centre of mass is at rest at the origin.
     fn set_masses(&mut self) {
         let k = self.params.float("mass");
         for b in &mut self.bodies {
@@ -276,9 +292,6 @@ impl Orbits {
         for b in &mut self.bodies {
             b.p = [b.p[0] - centre[0], b.p[1] - centre[1]];
             b.v = [b.v[0] - p[0] / m, b.v[1] - p[1] / m];
-            for q in &mut b.trail {
-                q.1 = [q.1[0] - centre[0], q.1[1] - centre[1]];
-            }
         }
         self.e0 = self.energy();
     }
@@ -308,14 +321,14 @@ impl Orbits {
     fn trim_trails(&mut self) {
         let oldest = self.t - self.params.float("trail");
         for b in &mut self.bodies {
-            while b.trail.len() > TRAIL + 1 || b.trail.front().is_some_and(|q| q.0 < oldest) {
+            while b.trail.len() > TRAIL || b.trail.front().is_some_and(|q| q.0 < oldest) {
                 b.trail.pop_front();
             }
         }
     }
 
-    /// Merges bodies that touch: the first keeps going with the mass and
-    /// momentum of both.
+    /// Merges bodies that touch into one with the mass and momentum of both,
+    /// at their centre of mass. It looks like the sun, or the heavier planet.
     fn merge(&mut self) {
         let before = self.bodies.len();
         let mut i = 0;
@@ -327,8 +340,12 @@ impl Orbits {
                     j += 1;
                     continue;
                 }
-                let b = self.bodies.remove(j);
+                let mut b = self.bodies.remove(j);
                 let a = &mut self.bodies[i];
+                if a.kind == b.kind && b.base > a.base {
+                    std::mem::swap(&mut a.color, &mut b.color);
+                    std::mem::swap(&mut a.trail, &mut b.trail);
+                }
                 let m = a.m + b.m;
                 if m > 0.0 {
                     let mix = |x: f64, y: f64| (a.m * x + b.m * y) / m;
@@ -390,10 +407,10 @@ impl Experiment for Orbits {
             self.merge();
         }
         self.t += years;
-        let (t, gap) = (self.t, self.params.float("trail") / TRAIL as f64);
+        let (t, gap, c) = (self.t, self.params.float("trail") / TRAIL as f64, self.camera());
         for b in self.bodies.iter_mut().filter(|b| b.kind != Kind::Asteroid) {
             if b.trail.back().is_none_or(|q| t - q.0 >= gap) {
-                b.trail.push_back((t, b.p));
+                b.trail.push_back((t, [b.p[0] - c[0], b.p[1] - c[1]]));
             }
         }
         self.trim_trails();
@@ -401,15 +418,15 @@ impl Experiment for Orbits {
 
     fn draw(&self, raster: &mut Raster, view: &View) {
         let size = 1.0 / self.view_radius();
-        let px = |p: [f64; 2]| view.to_px(p[0] * size, p[1] * size);
+        let px = |p: [f64; 2]| view.to_px(p[0], p[1]);
         // Bodies thrown out can be anywhere: skip what is far outside.
-        let near = |p: [f64; 2]| p.iter().all(|c| (c * size).abs() < 4.0);
-        for b in self.bodies.iter().filter(|b| b.kind == Kind::Asteroid && near(b.p)) {
-            let (x, y) = px(b.p);
+        let near = |p: [f64; 2]| p.iter().all(|c| c.abs() < 4.0);
+        for b in self.bodies.iter().filter(|b| b.kind == Kind::Asteroid && near(self.on_screen(b))) {
+            let (x, y) = px(self.on_screen(b));
             raster.plot(x, y, 0.6, Some(b.color));
         }
         for b in &self.bodies {
-            let points = b.trail.iter().map(|q| q.1).chain([b.p]);
+            let points = b.trail.iter().map(|q| q.1.map(|c| c * size)).chain([self.on_screen(b)]);
             let n = b.trail.len().max(1) as f64;
             for (i, (p, q)) in points.clone().zip(points.skip(1)).enumerate() {
                 if near(p) && near(q) {
@@ -419,13 +436,13 @@ impl Experiment for Orbits {
                 }
             }
         }
-        for b in self.bodies.iter().filter(|b| b.kind != Kind::Asteroid && near(b.p)) {
+        for b in self.bodies.iter().filter(|b| b.kind != Kind::Asteroid && near(self.on_screen(b))) {
             let r = match b.kind {
                 Kind::Star => 0.045,
                 _ if b.base > 1e-4 => 0.028,
                 _ => 0.018,
             };
-            let (x, y) = px(b.p);
+            let (x, y) = px(self.on_screen(b));
             raster.ellipse(
                 x,
                 y,
@@ -460,7 +477,7 @@ impl Experiment for Orbits {
             && self.bodies.iter().all(|b| {
                 b.m >= 0.0
                     && [b.m, b.p[0], b.p[1], b.v[0], b.v[1]].iter().all(|v| v.is_finite())
-                    && b.trail.len() <= TRAIL + 1
+                    && b.trail.len() <= TRAIL
             })
     }
 }

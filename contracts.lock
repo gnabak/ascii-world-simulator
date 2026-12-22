@@ -48,6 +48,7 @@ crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: requires :: lo < hi 
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 0 >= lo && r . 0 <= hi
 crates/ascii-experiments/src/ball/mod.rs :: Ball::bounce :: ensures :: | r : & (f64 , f64) | r . 1 . abs () <= v . abs ()
 crates/ascii-experiments/src/lorenz/mod.rs :: Lorenz::project :: ensures :: | r : & (f64 , f64) | r . 0 . is_finite () && r . 1 . is_finite ()
+crates/ascii-experiments/src/orbits/mod.rs :: Orbits::camera :: ensures :: | c : & [f64 ; 2] | c . iter () . all (| v | v . is_finite ())
 crates/ascii-experiments/src/orbits/mod.rs :: Orbits::energy :: ensures :: | e : & f64 | e . is_finite ()
 crates/ascii-experiments/src/orbits/mod.rs :: Orbits::advance :: requires :: h > 0.0 && h <= MAX_H * 1.000001
 crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::gap :: ensures :: | g : & f64 | (0.0 ..= std :: f64 :: consts :: PI + 1e-12) . contains (g)
@@ -146,7 +147,7 @@ b30ce65a3ba4e64cb7e2e77516f667db08cc9b3daaf5165cbf74c41b71fd1ed8 crates/ascii-co
 78954f827f0b6bc5aec36dbaafa03cc8270fc9921d0297183dc7b7bf5a67b3e1 crates/ascii-experiments/src/ball/checks.rs
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
 03ef10bfa9770663d8a4b6670ccfd15f07658023724b610c53415507c1dc0bff crates/ascii-experiments/src/lorenz/checks.rs
-efdb19b9f96411903a0957f195d68a9c004aeb2ca8df907b521d94ac77aeb364 crates/ascii-experiments/src/orbits/checks.rs
+a69ca94924848650ad91451491b9707ccb4c5d263ea0d8c43856776a39c9c5ab crates/ascii-experiments/src/orbits/checks.rs
 a08c22d8e4e9362370919fbe5d4665e80560461ab267bd67ddb24bf5357081d0 crates/ascii-experiments/src/pendulum/checks.rs
 f5057ffd56e68754278478c2b89a76654a265407d6b84aa76950f8bacc01154a crates/ascii-experiments/src/waves/checks.rs
 01ff3cfd03ab9fc13f5ec03a3ff7819d154f11292949a39a500067252e701143 crates/ascii-experiments/tests/ball_details.rs

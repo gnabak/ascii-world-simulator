@@ -18,9 +18,13 @@ pub static CHECKS: &[Check] = &[
     },
     Check { name: "at their own mass the planets keep apart for 200 years; 60 times heavier they collide", run: heavy },
     Check { name: "a merger keeps mass and momentum", run: merger },
-    Check { name: "only the belt uses the seed, and its asteroids pull on nothing", run: belt },
-    Check { name: "every body stays in view for 50 years at planet mass 1", run: in_view },
+    Check { name: "only the belt uses the seed; its asteroids feel the giant and pull on nothing", run: belt },
+    Check {
+        name: "every body stays in view for 50 years at planet mass 1, and the sun for 300 years at 93",
+        run: in_view,
+    },
     Check { name: "mass, time scale and trail change live; a new scene starts over", run: live_changes },
+    Check { name: "the HUD shows the years, the energy drift, and mergers once there are any", run: hud },
     Check { name: "stars, planets, trails and asteroids show in all three render modes at 80x24", run: renders },
 ];
 
@@ -125,14 +129,22 @@ fn centre(e: &Orbits) -> [f64; 2] {
 fn conserved() -> CheckResult {
     for name in ["planets", "figure-eight", "two-suns"] {
         let mut e = orbits(&[scene(name), ("timescale", f(2.0))], 0);
+        let e0 = e.energy();
         run_to(&mut e, 100.0, |e| {
-            let (p, d) = (e.momentum().1, e.drift_percent());
+            let (p, d) = (e.momentum().1, 100.0 * (e.energy() - e0) / e0.abs());
+            ensure((e.drift_percent() - d).abs() < 1e-9, || {
+                format!("{name}: drift says {}, not {d}", e.drift_percent())
+            })?;
             ensure(d.abs() < 0.01, || format!("{name}: energy off by {d:.4}% at {:.1} years", e.time()))?;
             ensure(p[0].abs().max(p[1].abs()) < 1e-9, || format!("{name}: momentum {p:?} at {:.1} years", e.time()))
         })?;
         let c = centre(&e);
         ensure(c[0].abs().max(c[1].abs()) < 1e-9, || format!("{name}: centre of mass at {c:?}"))?;
         ensure(e.merged() == 0, || format!("{name}: bodies merged"))?;
+        // A push the drift must report.
+        e.bodies[0].v[0] += 1.0;
+        let d = 100.0 * (e.energy() - e0) / e0.abs();
+        ensure(d > 0.5 && (e.drift_percent() - d).abs() < 1e-9, || format!("{name}: drift hides a push of {d}%"))?;
     }
     Ok(())
 }
@@ -168,23 +180,43 @@ fn merger() -> CheckResult {
     })?;
     // The drift starts again from the merged bodies' energy.
     ensure(e.drift_percent().abs() < 0.01, || format!("drift {:.4}% after the merger", e.drift_percent()))?;
-    // Two planets, then a planet and the sun. The planet mass setting keeps
-    // scaling a merged planet, but not what the sun has swallowed.
-    for (a, b) in [(1, 2), (0, 4)] {
-        let mut e = orbits(&[("mass", f(10.0))], 0);
-        // Just touching: 0.03 AU for planets, 0.09 AU for the sun.
-        let gap = if a == 0 { 0.09 } else { 0.03 };
-        e.bodies[b].p = [e.bodies[a].p[0] + gap, e.bodies[a].p[1]];
-        let m = e.bodies[a].m + e.bodies[b].m;
-        e.step(META.dt);
-        ensure(e.merged() == 1 && (e.bodies[a].m - m).abs() < 1e-15, || format!("{a} and {b} did not merge"))?;
-        e.set_param("mass", f(20.0)).map_err(|err| format!("{err:?}"))?;
-        let want = if a == 0 { m } else { 2.0 * m };
-        ensure((e.bodies[a].m - want).abs() < 1e-15, || format!("merged {a} weighs {}, not {want}", e.bodies[a].m))?;
-        e.reset(&e.params.clone(), 0);
-        ensure(e.merged() == 0 && e.bodies().len() == 6, || "a reset kept the merger".into())?;
+    // Pairs put just within touch: two planets, a small one and the giant,
+    // the sun and the giant, the two suns. The planet mass setting keeps
+    // scaling a merged planet, but not what a sun has swallowed.
+    for (name, a, b, looks) in [("planets", 1, 2, 2), ("planets", 1, 4, 4), ("planets", 0, 4, 0), ("two-suns", 0, 1, 0)]
+    {
+        for mass in [10.0, 0.0] {
+            let mut e = orbits(&[scene(name), ("mass", f(mass))], 0);
+            run_to(&mut e, 0.5, |_| Ok(()))?;
+            let what = format!("{name} {a} and {b} at mass {mass}");
+            let gap = 0.9 * (e.bodies[a].radius() + e.bodies[b].radius());
+            e.bodies[b].p = [e.bodies[a].p[0] + gap, e.bodies[a].p[1]];
+            let (n, m, bases) = (e.bodies.len(), e.bodies[a].m + e.bodies[b].m, e.bodies[a].base + e.bodies[b].base);
+            let (color, path) = (e.bodies[looks].color, e.bodies[looks].trail.clone());
+            let (total, c) = (e.momentum(), centre(&e));
+            e.merge();
+            ensure(e.merged() == 1 && e.bodies.len() == n - 1 && e.invariant(), || format!("{what} did not merge"))?;
+            let (total2, c2) = (e.momentum(), centre(&e));
+            let off =
+                [total2.0 - total.0, total2.1[0] - total.1[0], total2.1[1] - total.1[1], c2[0] - c[0], c2[1] - c[1]];
+            ensure(off.iter().all(|d| d.abs() < 1e-12), || {
+                format!("{what}: mass, momentum or centre moved by {off:?}")
+            })?;
+            ensure(e.bodies[a].color == color && e.bodies[a].trail == path, || {
+                format!("{what}: looks like the lighter one")
+            })?;
+            e.set_param("mass", f(20.0)).map_err(|err| format!("{err:?}"))?;
+            let want = if e.bodies[a].kind == Kind::Star { m } else { 20.0 * bases };
+            ensure((e.bodies[a].m - want).abs() < 1e-15, || format!("{what}: weighs {}, not {want}", e.bodies[a].m))?;
+            e.reset(&e.params.clone(), 0);
+            ensure(e.merged() == 0 && e.bodies.len() == n, || format!("{what}: a reset kept the merger"))?;
+        }
     }
-    Ok(())
+    // The sun swallows an asteroid too.
+    let mut e = orbits(&[scene("belt")], 0);
+    e.bodies[9].p = [e.bodies[0].p[0] + 0.05, e.bodies[0].p[1]];
+    e.merge();
+    ensure(e.merged() == 1, || "an asteroid passed through the sun".into())
 }
 
 fn bits(e: &Orbits) -> Vec<u64> {
@@ -200,6 +232,14 @@ fn belt() -> CheckResult {
         ensure(bits(&e[0]) == bits(&e[1]), || format!("{name}: same seed, different run"))?;
         ensure((bits(&e[0]) == bits(&e[2])) == (name != "belt"), || format!("{name}: wrong use of the seed"))?;
         if name == "belt" {
+            // Without the giant's mass the asteroids take other paths.
+            let mut calm = orbits(&[scene(name), ("mass", f(0.0))], 1);
+            run_to(&mut calm, 0.5, |_| Ok(()))?;
+            let from_sun = |e: &Orbits, i: usize| [0, 1].map(|k| e.bodies()[i].p[k] - e.bodies()[0].p[k]);
+            let moved = (2..e[0].bodies().len())
+                .map(|i| (from_sun(&e[0], i)[0] - from_sun(&calm, i)[0]).abs())
+                .fold(0.0, f64::max);
+            ensure(moved > 1e-3, || format!("the giant moved no asteroid by more than {moved:e} AU"))?;
             // The sun and the giant move alike whatever the asteroids do.
             let big = |e: &Orbits| [0, 1].map(|i| (e.bodies()[i].p, e.bodies()[i].v));
             ensure(big(&e[0]) == big(&e[2]), || "the asteroids moved the sun or the giant".into())?;
@@ -210,22 +250,40 @@ fn belt() -> CheckResult {
     Ok(())
 }
 
-fn in_view() -> CheckResult {
-    for name in SCENES {
-        let years = if name == "belt" { 5.0 } else { 50.0 };
-        let mut e = orbits(&[scene(name), ("timescale", f(2.0))], 0);
-        run_to(&mut e, years, |e| {
-            let r = e.view_radius();
-            let out = e.bodies().iter().find(|b| b.p[0].abs() > 1.6 * r || b.p[1].abs() > r);
-            ensure(out.is_none(), || format!("{name}: {out:?} is out of view at {:.1} years", e.time()))
-        })?;
+/// Every trail ends next to its body.
+fn trails_attached(e: &Orbits) -> CheckResult {
+    for b in e.bodies().iter().filter(|b| b.kind != Kind::Asteroid) {
+        let q = b.trail.back().ok_or("no trail")?.1.map(|c| c / e.view_radius());
+        let p = e.on_screen(b);
+        let gap = (p[0] - q[0]).abs().max((p[1] - q[1]).abs());
+        ensure(gap < 0.02, || format!("a trail ends {gap:.3} from its body at {:.0} years", e.time()))?;
     }
     Ok(())
 }
 
+fn in_view() -> CheckResult {
+    let out = |e: &Orbits, b: &Body| {
+        let [x, y] = e.on_screen(b);
+        x.abs() > META.world.x_max || y.abs() > META.world.y_max
+    };
+    for name in SCENES {
+        let mut e = orbits(&[scene(name), ("timescale", f(2.0))], 0);
+        run_to(&mut e, 50.0, |e| {
+            let lost = e.bodies().iter().find(|b| out(e, b));
+            ensure(lost.is_none(), || format!("{name}: {lost:?} is out of view at {:.1} years", e.time()))
+        })?;
+    }
+    // At 93 times the mass one planet is thrown out for good; the sun and the
+    // others must not leave the view the other way.
+    let mut e = orbits(&[("mass", f(93.0)), ("timescale", f(2.0))], 0);
+    run_to(&mut e, 300.0, |e| ensure(!out(e, &e.bodies()[0]), || format!("no sun in view at {:.0} years", e.time())))?;
+    ensure(e.bodies().iter().any(|b| out(&e, b)), || "nothing was thrown out, so this checks nothing".into())?;
+    trails_attached(&e)
+}
+
 fn live_changes() -> CheckResult {
     let set = |e: &mut Orbits, k: &str, v: ParamValue| e.set_param(k, v).map_err(|err| format!("{err:?}"));
-    let mut e = orbits(&[], 0);
+    let mut e = orbits(&[], 5);
     run_to(&mut e, 3.0, |_| Ok(()))?;
     let apart = |e: &Orbits| {
         let (s, p) = (&e.bodies()[0], &e.bodies()[4]);
@@ -242,9 +300,7 @@ fn live_changes() -> CheckResult {
     })?;
     let c = centre(&e);
     ensure(c[0].abs().max(c[1].abs()) < 1e-12, || format!("centre of mass at {c:?} after the new mass"))?;
-    // The trail moves along: its newest point is still next to the body.
-    let (b, q) = (&e.bodies()[0], e.bodies()[0].trail.back().ok_or("no trail")?.1);
-    ensure((b.p[0] - q[0]).abs().max((b.p[1] - q[1]).abs()) < 0.01, || "the trail stayed behind".into())?;
+    trails_attached(&e)?;
     set(&mut e, "timescale", f(1.5))?;
     e.step(META.dt);
     ensure((e.time() - t - 1.5 * META.dt).abs() < 1e-12, || format!("{} years in a tick", e.time() - t))?;
@@ -257,7 +313,18 @@ fn live_changes() -> CheckResult {
     })?;
     let (key, v) = scene("belt");
     set(&mut e, key, v)?;
-    ensure(bits(&e) == bits(&Orbits::new(&e.params, 0)), || "a new scene did not start over".into())
+    ensure(bits(&e) == bits(&Orbits::new(&e.params, 5)), || "a new scene did not start over".into())
+}
+
+fn hud() -> CheckResult {
+    let mut e = orbits(&[("timescale", f(2.0)), ("mass", f(100.0))], 0);
+    run_to(&mut e, 1.0, |_| Ok(()))?;
+    let shown = |e: &Orbits| e.metrics().iter().map(|m| (m.name, m.value)).collect::<Vec<_>>();
+    let (t, drift) = (("t", e.time()), ("drift", e.drift_percent()));
+    ensure(shown(&e) == [t, drift], || format!("before a merger: {:?}", shown(&e)))?;
+    e.bodies[1].p = e.bodies[0].p;
+    e.merge();
+    ensure(shown(&e) == [t, ("drift", 0.0), ("merged", 1.0)], || format!("after a merger: {:?}", shown(&e)))
 }
 
 fn renders() -> CheckResult {
@@ -279,11 +346,11 @@ fn renders() -> CheckResult {
             let grid = draw(&e);
             let what = format!("{name}, {} mode", m.name());
             let cell = |p: [f64; 2]| {
-                let (x, y) = view.to_px(p[0] / e.view_radius(), p[1] / e.view_radius());
+                let (x, y) = view.to_px(p[0], p[1]);
                 grid.get(x as usize / pw, y as usize / ph)
             };
             for b in e.bodies().iter().filter(|b| b.kind != Kind::Asteroid) {
-                let c = cell(b.p);
+                let c = cell(e.on_screen(b));
                 ensure(c.ch != ' ' && [c.fg, c.bg].contains(&Some(b.color)), || {
                     format!("{what}: {:?} drawn as {c:?}", b.kind)
                 })?;
