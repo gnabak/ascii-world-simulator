@@ -19,7 +19,7 @@
   --panel: #e3e8e6;
   --ink: #15191d;
   --ink-dim: #48525a; /* 6.4:1 on --panel */
-  --edge: #6b767e; /* 3.7:1 on --panel, 4.1:1 on --stage */
+  --edge: #6b767e; /* 3.8:1 on --panel, 4.1:1 on --stage */
   --yellow: #ffc629;
   --pad: 16px;
   --left: max(var(--pad), env(safe-area-inset-left));
