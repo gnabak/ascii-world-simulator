@@ -25,7 +25,7 @@ fn a_line_ending_on_the_first_edge_lights_the_first_pixel() {
     assert_eq!(line(-3.0, 2.5, 2.5, 2.5), [(0, 2), (1, 2), (2, 2)], "across the edge");
 }
 
-/// A shape that fades to nothing at its rim still shows when the only pixel
+/// A shape that fades to nothing at its rim still shows when every pixel
 /// centre it covers lies exactly on that rim.
 #[test]
 fn a_shape_with_a_dark_rim_does_not_vanish() {
