@@ -38,6 +38,23 @@ fn query_get<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     query.trim_start_matches('?').split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
 }
 
+/// A metric for the HUD: whole numbers without decimals, others with 3, or 4
+/// below 0.1, and never "-0".
+fn short(v: f64) -> String {
+    let decimals = if v.fract() == 0.0 {
+        0
+    } else if v.abs() < 0.1 {
+        4
+    } else {
+        3
+    };
+    let s = format!("{v:.decimals$}");
+    match s.strip_prefix('-') {
+        Some(zero) if zero.bytes().all(|b| b == b'0' || b == b'.') => zero.into(),
+        _ => s,
+    }
+}
+
 impl App {
     /// Build from a URL query such as `?exp=ball&seed=7&mode=braille&g=3`.
     /// Unknown experiments fall back to the first registered one; bad
@@ -270,11 +287,37 @@ impl App {
     pub fn hud(&self) -> String {
         let mut s = format!("tick {}", self.runner.tick());
         for m in self.runner.metrics() {
-            let _ = write!(s, "   {} {:.3}{}{}", m.name, m.value, if m.unit.is_empty() { "" } else { " " }, m.unit);
+            let _ = write!(s, "   {} {}{}{}", m.name, short(m.value), if m.unit.is_empty() { "" } else { " " }, m.unit);
         }
         if self.runner.paused() {
             s.push_str("   [paused]");
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short;
+
+    #[test]
+    fn hud_numbers_are_short() {
+        for (v, want) in [
+            (14466.0, "14466"),
+            (0.0, "0"),
+            (-0.0, "0"),
+            (-3.0, "-3"),
+            (0.0545, "0.0545"),
+            (-0.05, "-0.0500"),
+            (-0.25, "-0.250"),
+            (0.99996, "1.000"),
+            (f64::INFINITY, "inf"),
+            (-0.00001, "0.0000"),
+            (59.4361, "59.436"),
+            (-26.79, "-26.790"),
+            (f64::NAN, "NaN"),
+        ] {
+            assert_eq!(short(v), want, "{v}");
+        }
     }
 }
