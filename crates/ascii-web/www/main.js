@@ -29,6 +29,27 @@ const THUMBS = {
 const $ = (id) => document.getElementById(id);
 const hex = (c) => "#" + c.toString(16).padStart(6, "0");
 
+// Dim colours, such as old trail points, are raised to at least about 3:1
+// against BG. Contrast c becomes 2.4 c^0.67: brighter stays brighter, so
+// trails still fade, and the brightest colours hardly change.
+const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const encoded = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const rgb = (c) => [16, 8, 0].map((shift) => linear(((c >> shift) & 255) / 255));
+const DARK = luminance(rgb(parseInt(BG.slice(1), 16))) + 0.05;
+const lifted = new Map();
+function lift(c) {
+  let css = lifted.get(c);
+  if (css) return css;
+  const from = rgb(c), had = luminance(from);
+  const want = Math.max(had, 2.4 * ((had + 0.05) / DARK) ** 0.67 * DARK - 0.05);
+  const up = had > 0 ? want / had : 1;
+  css = `rgb(${from.map((v) => Math.round(255 * encoded(Math.min(1, v * up))))})`;
+  if (lifted.size > 20000) lifted.clear();
+  lifted.set(c, css);
+  return css;
+}
+
 async function main() {
   await init();
   await document.fonts.load('16px "Cascadia Mono"').catch(() => {});
@@ -94,7 +115,7 @@ async function main() {
       if (!isBraille(chars[i]) || bg[i] !== NO_COLOR) { others.push(i); continue; }
       if (fg[i] !== color) {
         color = fg[i];
-        ctx.fillStyle = color === NO_COLOR ? DEFAULT_FG : hex(color);
+        ctx.fillStyle = color === NO_COLOR ? DEFAULT_FG : lift(color);
       }
       dotSquares(ctx, chars[i], (i % cols) * cellW, Math.floor(i / cols) * cellH, pitch);
     }
@@ -108,7 +129,7 @@ async function main() {
         ctx.fillStyle = hex(bg[i]);
         ctx.fillRect(x, y, cellW, cellH);
       }
-      const fgColor = fg[i] === NO_COLOR ? DEFAULT_FG : hex(fg[i]);
+      const fgColor = fg[i] === NO_COLOR ? DEFAULT_FG : lift(fg[i]);
       if (isDrawn(chars[i]) && drawGlyph(ctx, chars[i], x, y, cellW, cellH, fgColor)) continue;
       ctx.fillStyle = fgColor;
       ctx.fillText(String.fromCodePoint(chars[i]), x, y + cellH / 2);

@@ -10,16 +10,16 @@
   font-display: swap;
 }
 
-/* Two surfaces: the dark stage, where things are watched, and the pale
-   panel, where they are changed. Yellow marks what you can act on now. */
+/* The stage, where things are watched, and a slightly lighter panel, where
+   they are changed: both dark, so the simulation is the brightest thing.
+   Yellow marks what you can act on now. */
 :root {
   --stage: #0d0f12; /* same as BG in main.js: the simulation has no frame */
-  --light: #e9edf0;
-  --light-dim: #a3adb8; /* 8.4:1 on --stage */
-  --panel: #e3e8e6;
-  --ink: #15191d;
-  --ink-dim: #48525a; /* 6.4:1 on --panel */
-  --edge: #6b767e; /* 3.8:1 on --panel, 4.1:1 on --stage */
+  --panel: #1a1f25;
+  --light: #f4f6f8;
+  --light-dim: #c6ced6; /* secondary text */
+  --edge: #95a0ab; /* control borders and slider tracks */
+  --ink: #15191d; /* on yellow */
   --yellow: #ffc629;
   --pad: 16px;
   --left: max(var(--pad), env(safe-area-inset-left));
@@ -41,6 +41,7 @@ body {
   margin: 0;
   background: var(--stage);
   color: var(--light);
+  color-scheme: dark;
   font: 17px/1.45 "Atkinson Hyperlegible Next", system-ui, sans-serif;
 }
 h1, p, dl, dd { margin: 0; }
@@ -77,7 +78,7 @@ nav.more-right { --fade-right: 56px; }
 nav a {
   flex: none;
   padding: 6px 10px 8px;
-  color: var(--light-dim);
+  color: var(--light);
   font-size: 15px;
   line-height: 1.3;
   text-align: center;
@@ -85,8 +86,8 @@ nav a {
   white-space: nowrap;
 }
 nav canvas { display: block; width: 70px; height: 40px; margin: 0 auto 4px; }
-nav a:hover { color: var(--light); }
-nav a[aria-current] { color: var(--yellow); }
+nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+nav a[aria-current] { color: var(--yellow); font-weight: 650; }
 nav a:focus-visible { outline-offset: -3px; }
 
 /* ---- phone and upright tablet: one column ---- */
@@ -169,26 +170,21 @@ button:active { transform: translateY(1px); }
   align-content: start;
   padding: 20px var(--right) calc(var(--bar) + 24px) var(--left);
   background: var(--panel);
-  color: var(--ink);
 }
-.controls :focus-visible { outline-color: var(--ink); }
 #params { display: contents; }
 .param { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; }
 .param label { font-weight: 600; }
-.param output { font: 16px/1.4 var(--mono); }
+.param output { font: 17px/1.4 var(--mono); }
 .param > input[type="range"], .param > .select { grid-column: 1 / -1; }
 
-/* The slider is a row of dots with a large one to take hold of. The first
-   background layer is the panel with holes in it; --at comes from main.js. */
+/* Yellow up to the thumb, --at from main.js. */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   height: 44px;
   margin: 0;
-  background:
-    radial-gradient(circle, transparent 2.3px, var(--panel) 2.8px) 0 50% / 8px 8px round no-repeat,
-    linear-gradient(to right, var(--ink) var(--at, 0%), var(--edge) var(--at, 0%)) center / 100% 8px no-repeat;
+  background: linear-gradient(to right, var(--yellow) var(--at, 0%), var(--edge) var(--at, 0%)) center / 100% 6px no-repeat;
   cursor: pointer;
   touch-action: pan-y; /* a vertical drag scrolls the page */
 }
@@ -196,7 +192,7 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 28px;
   height: 28px;
-  border: 3px solid var(--ink);
+  border: 4px solid var(--panel); /* a gap between thumb and track */
   border-radius: 50%;
   background: var(--yellow);
 }
@@ -204,7 +200,7 @@ input[type="range"]::-moz-range-thumb {
   box-sizing: border-box;
   width: 28px;
   height: 28px;
-  border: 3px solid var(--ink);
+  border: 4px solid var(--panel); /* a gap between thumb and track */
   border-radius: 50%;
   background: var(--yellow);
 }
@@ -218,7 +214,7 @@ input[type="range"]::-moz-range-track { background: none; }
   top: 17px;
   width: 9px;
   height: 9px;
-  border: solid var(--ink);
+  border: solid var(--light);
   border-width: 0 2.5px 2.5px 0;
   transform: rotate(45deg);
   pointer-events: none;
@@ -231,17 +227,17 @@ select {
   padding: 0 44px 0 14px;
   border: 2px solid var(--edge);
   border-radius: 6px;
-  background: #f6f8f7;
-  color: var(--ink);
+  background: var(--stage);
+  color: var(--light);
   font: inherit;
 }
-input[type="checkbox"] { width: 28px; height: 28px; margin: 8px 0; accent-color: var(--ink); }
+input[type="checkbox"] { width: 28px; height: 28px; margin: 8px 0; accent-color: var(--yellow); }
 .param:has([type="checkbox"]) { align-items: center; }
 
 .run, .about { grid-column: 1 / -1; }
 .run { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .run button { flex: 1 1 auto; }
-.about { color: var(--ink-dim); font-size: 16px; max-width: 46ch; }
+.about { color: var(--light-dim); font-size: 16px; max-width: 46ch; }
 
 /* Keys are shown only where there is likely to be a keyboard. */
 kbd { display: none; }
@@ -289,7 +285,7 @@ kbd { display: none; }
   }
   /* The picture and the readouts share their left edge. */
   #screen { position: static; border: 0; width: auto; height: auto; margin: 20px 24px 4px var(--left); min-width: 0; justify-self: stretch; align-self: stretch; }
-  .intro { padding: 24px var(--right) 8px 24px; color: var(--ink); }
+  .intro { padding: 24px var(--right) 8px 24px; }
   .controls { grid-template-columns: 1fr; padding: 16px var(--right) 24px 24px; }
   #hud dd { font-size: 20px; }
   .transport button { padding: 0 14px; }

@@ -8,7 +8,7 @@ const BRAILLE_DOTS = [
 
 // Dot radius as a fraction of the distance between dots: large enough that a
 // line of dots reads as a line, small enough that single dots stay apart.
-const DOT_RADIUS = 0.4;
+const DOT_RADIUS = 0.47;
 
 export const isBraille = (cp) => cp >= 0x2800 && cp <= 0x28ff;
 
