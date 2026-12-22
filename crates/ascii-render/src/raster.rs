@@ -86,8 +86,8 @@ impl Raster {
     /// columns are rounded, so where the end with the larger coordinate (the
     /// right end, or the lower end of a steep line) sits on a pixel edge, the
     /// line lights one column past it. That is intended: chained segments
-    /// (trails) share and light twice their joint column, which keeps them
-    /// visible.
+    /// share and light twice their joint column, which helps keep them visible
+    /// (for a dim line that must not break, use [`Raster::stroke`]).
     #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
     #[requires(value.is_finite() && value >= 0.0)]
     #[ensures(|_: &()| self.invariant())]
@@ -106,9 +106,7 @@ impl Raster {
         let dx = x1 - x0;
         let gradient = if dx.abs() < 1e-12 { 0.0 } else { (y1 - y0) / dx };
         // End columns are rounded, so a line lights the column nearest each
-        // end even past it. Chained segments (trails) then light every joint
-        // twice, which keeps them above the encoders' 0.5 threshold where Wu
-        // splits a line's brightness between two rows.
+        // end even past it, and chained segments light every joint twice.
         let xs = x0.round() as i64;
         let xe = x1.round() as i64;
         for xi in xs..=xe {
@@ -123,6 +121,43 @@ impl Raster {
                 let (px, py) = if steep { (yy, xi) } else { (xi, yy) };
                 if px >= 0 && py >= 0 && (px as usize) < self.width && (py as usize) < self.height {
                     self.add(px as usize, py as usize, value * w, color);
+                }
+            }
+        }
+    }
+
+    /// Solid line one pixel wide, from the pixel containing (x0, y0) to the one
+    /// containing (x1, y1), every pixel touching the next (corners count). It
+    /// raises pixels to `value` rather than adding to them, so chained strokes
+    /// have no bright joints. Use it for anything dimmer than 1 that must stay
+    /// unbroken in the threshold modes: [`Raster::line`] splits its brightness
+    /// between two rows, which can leave both below the threshold.
+    #[requires(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())]
+    #[requires(value.is_finite() && (0.0..=1.0).contains(&value))]
+    #[ensures(|_: &()| self.invariant())]
+    #[ensures(|_: &()| self.peek(x0, y0).is_none_or(|v| v >= value) && self.peek(x1, y1).is_none_or(|v| v >= value))]
+    pub fn stroke(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, value: f32, color: Option<Rgb>) {
+        let lim = (self.width.max(self.height) as f64) * 4.0 + 8.0;
+        let end = (x1, y1);
+        let (mut x0, mut y0, mut x1, mut y1) = (x0, y0, x1, y1);
+        if !clip_segment(&mut x0, &mut y0, &mut x1, &mut y1, -lim, lim) {
+            return;
+        }
+        // Clipping computes the far end from the start, which loses it when the
+        // start is astronomically far away; if it needed no clipping, keep it.
+        if end.0.abs() <= lim && end.1.abs() <= lim {
+            (x1, y1) = end;
+        }
+        let (x0, y0, x1, y1) = (x0.floor(), y0.floor(), x1.floor(), y1.floor());
+        let steps = (x1 - x0).abs().max((y1 - y0).abs());
+        for i in 0..=steps as usize {
+            let t = i as f64 / steps.max(1.0);
+            let (x, y) = ((x0 + t * (x1 - x0)).round(), (y0 + t * (y1 - y0)).round());
+            if x >= 0.0 && y >= 0.0 && (x as usize) < self.width && (y as usize) < self.height {
+                let i = y as usize * self.width + x as usize;
+                self.intensity[i] = self.intensity[i].max(value);
+                if color.is_some() {
+                    self.color[i] = color;
                 }
             }
         }

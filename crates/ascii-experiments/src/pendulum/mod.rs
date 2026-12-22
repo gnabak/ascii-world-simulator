@@ -352,8 +352,8 @@ impl Pendulum {
     fn draw_ghost(&self, raster: &mut Raster, view: &View, s: &State, c: Rgb) {
         let (b1, b2) = self.bob_positions(s);
         let (pivot, b1, b2) = (view.to_px(0.0, 0.0), view.to_px(b1.0, b1.1), view.to_px(b2.0, b2.1));
-        raster.line(pivot.0, pivot.1, b1.0, b1.1, 0.6, Some(c));
-        raster.line(b1.0, b1.1, b2.0, b2.1, 0.6, Some(c));
+        raster.stroke(pivot.0, pivot.1, b1.0, b1.1, 0.6, Some(c));
+        raster.stroke(b1.0, b1.1, b2.0, b2.1, 0.6, Some(c));
         self.draw_bob(raster, view, b2, self.sys.m2, 0.7, c);
     }
 
@@ -371,7 +371,7 @@ impl Pendulum {
         for (i, (a, b)) in trail.iter().zip(trail.iter().skip(1)).enumerate() {
             let age = (i + 1) as f32 / n.max(1) as f32;
             let (a, b) = (px((a.0 * k, a.1 * k)), px((b.0 * k, b.1 * k)));
-            raster.line(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(trail_color(age)));
+            raster.stroke(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(trail_color(age)));
         }
         let (b1, b2) = self.bob_positions(s);
         let (pivot, b1, b2) = (px((0.0, 0.0)), px(b1), px(b2));

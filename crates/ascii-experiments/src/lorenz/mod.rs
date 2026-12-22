@@ -350,7 +350,7 @@ impl Experiment for Lorenz {
         for (i, (a, b)) in self.trail.iter().zip(self.trail.iter().skip(1)).enumerate() {
             let age = (i + 1) as f64 / n;
             let (pa, pb) = (px(a.p), px(b.p));
-            raster.line(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(self.color(b, age)));
+            raster.stroke(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(self.color(b, age)));
         }
         // At least 0.75 px across each way, so a dot always lights its own
         // pixel even where a cell is several world units tall (ramp mode).
