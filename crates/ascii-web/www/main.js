@@ -202,6 +202,7 @@ async function main() {
     nav.classList.toggle("more-right", nav.scrollLeft < nav.scrollWidth - nav.clientWidth - 4);
   };
   nav.addEventListener("scroll", fadeMenu, { passive: true });
+  nav.addEventListener("focusin", (e) => e.target.scrollIntoView({ block: "nearest", inline: "center" }));
   new ResizeObserver(fadeMenu).observe(nav);
 
   // Browsers limit how often a page may rewrite its URL (Safari throws), so
