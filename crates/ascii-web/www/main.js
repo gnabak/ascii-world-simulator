@@ -66,9 +66,8 @@ async function main() {
     app = new WebApp("");
   }
 
-  // The page draws braille only; links from before may ask for another mode.
-  // A second style would get its switch here and in the panel.
-  if (app.mode() !== "braille") app.set_mode("braille");
+  // The page has two styles; links from before may ask for another mode.
+  if (app.mode() !== "solid" && app.mode() !== "braille") app.set_mode("braille");
 
   const info = JSON.parse(app.params_json());
   const shape = SHAPES[info.id] ?? 1.6;
@@ -120,8 +119,10 @@ async function main() {
       }
       dotSquares(ctx, chars[i], (i % cols) * cellW, Math.floor(i / cols) * cellH, pitch);
     }
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, cols * cellW, rows * cellH);
+    if (app.mode() !== "solid") {
+      ctx.fillStyle = mask;
+      ctx.fillRect(0, 0, cols * cellW, rows * cellH);
+    }
     // Anything that is not plain braille goes on top. No experiment has any
     // today; block and box glyphs and text are kept for a second style.
     for (const i of others) {
@@ -186,7 +187,7 @@ async function main() {
 
   for (const e of JSON.parse(WebApp.experiments_json())) {
     const a = document.createElement("a");
-    a.href = `?exp=${e.id}`;
+    a.dataset.exp = e.id;
     if (e.id === info.id) a.setAttribute("aria-current", "page");
     $("experiments").append(a);
     if (THUMBS[e.id]) a.append(thumbnail(THUMBS[e.id], getComputedStyle(a).color));
@@ -213,6 +214,17 @@ async function main() {
       try { history.replaceState(null, "", `?${app.query()}`); } catch { /* keep the old URL */ }
     }, 150);
   };
+
+  // Braille or solid: the same dots, round or as whole squares that join up.
+  // The menu's links keep the choice.
+  const keepStyle = () => {
+    for (const a of nav.children) a.href = `?exp=${a.dataset.exp}${app.mode() === "solid" ? "&mode=solid" : ""}`;
+  };
+  for (const input of $("style").querySelectorAll("input")) {
+    input.checked = input.value === app.mode();
+    input.onchange = () => { app.set_mode(input.value); keepStyle(); syncUrl(); paint(); };
+  }
+  keepStyle();
 
   // One row per parameter: label, value, control.
   for (const p of info.params) {
@@ -288,11 +300,11 @@ async function main() {
   window.addEventListener("pointerdown", () => (tabbed = false), true);
   window.addEventListener("keydown", (e) => {
     if (e.key === "Tab") tabbed = true;
-    if (e.target.closest("input, select, textarea")) return;
+    if (e.target.closest("input:not([type=radio]), select, textarea")) return;
     // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Space on a button reached by keyboard presses that button.
-    if (e.key === " " && tabbed && e.target.matches("button, a")) return;
+    if (e.key === " " && tabbed && e.target.matches("button, a, input")) return;
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
       case ".": $("step").click(); break;
