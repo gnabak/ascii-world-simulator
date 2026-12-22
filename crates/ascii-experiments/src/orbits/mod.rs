@@ -199,8 +199,11 @@ impl Orbits {
     /// Where a body is drawn: x and y from the middle of the view, whose
     /// height is 2.
     pub fn on_screen(&self, b: &Body) -> [f64; 2] {
-        let c = self.camera();
-        [0, 1].map(|k| (b.p[k] - c[k]) / self.view_radius())
+        self.seen_from(self.camera(), b)
+    }
+
+    fn seen_from(&self, camera: [f64; 2], b: &Body) -> [f64; 2] {
+        [0, 1].map(|k| (b.p[k] - camera[k]) / self.view_radius())
     }
 
     fn scene(params: &ParamValues, seed: u64) -> Vec<Body> {
@@ -347,11 +350,10 @@ impl Orbits {
                     std::mem::swap(&mut a.trail, &mut b.trail);
                 }
                 let m = a.m + b.m;
-                if m > 0.0 {
-                    let mix = |x: f64, y: f64| (a.m * x + b.m * y) / m;
-                    (a.p, a.v) =
-                        ([mix(a.p[0], b.p[0]), mix(a.p[1], b.p[1])], [mix(a.v[0], b.v[0]), mix(a.v[1], b.v[1])]);
-                }
+                // At planet mass 0 the masses they would have decide.
+                let (ka, kb) = if m > 0.0 { (a.m, b.m) } else { (a.base, b.base) };
+                let mix = |x: [f64; 2], y: [f64; 2]| [0, 1].map(|k| (ka * x[k] + kb * y[k]) / (ka + kb));
+                (a.p, a.v) = (mix(a.p, b.p), mix(a.v, b.v));
                 // A star does not follow the planet mass setting.
                 a.base = if a.kind == Kind::Star { m } else { a.base + b.base };
                 a.m = m;
@@ -417,16 +419,17 @@ impl Experiment for Orbits {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        let size = 1.0 / self.view_radius();
+        let (size, camera) = (1.0 / self.view_radius(), self.camera());
+        let at = |b: &Body| self.seen_from(camera, b);
         let px = |p: [f64; 2]| view.to_px(p[0], p[1]);
         // Bodies thrown out can be anywhere: skip what is far outside.
         let near = |p: [f64; 2]| p.iter().all(|c| c.abs() < 4.0);
-        for b in self.bodies.iter().filter(|b| b.kind == Kind::Asteroid && near(self.on_screen(b))) {
-            let (x, y) = px(self.on_screen(b));
+        for b in self.bodies.iter().filter(|b| b.kind == Kind::Asteroid && near(at(b))) {
+            let (x, y) = px(at(b));
             raster.plot(x, y, 0.6, Some(b.color));
         }
         for b in &self.bodies {
-            let points = b.trail.iter().map(|q| q.1.map(|c| c * size)).chain([self.on_screen(b)]);
+            let points = b.trail.iter().map(|q| q.1.map(|c| c * size)).chain([at(b)]);
             let n = b.trail.len().max(1) as f64;
             for (i, (p, q)) in points.clone().zip(points.skip(1)).enumerate() {
                 if near(p) && near(q) {
@@ -436,13 +439,13 @@ impl Experiment for Orbits {
                 }
             }
         }
-        for b in self.bodies.iter().filter(|b| b.kind != Kind::Asteroid && near(self.on_screen(b))) {
+        for b in self.bodies.iter().filter(|b| b.kind != Kind::Asteroid && near(at(b))) {
             let r = match b.kind {
                 Kind::Star => 0.045,
                 _ if b.base > 1e-4 => 0.028,
                 _ => 0.018,
             };
-            let (x, y) = px(self.on_screen(b));
+            let (x, y) = px(at(b));
             raster.ellipse(
                 x,
                 y,

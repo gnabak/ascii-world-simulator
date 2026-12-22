@@ -17,7 +17,10 @@ pub static CHECKS: &[Check] = &[
         run: conserved,
     },
     Check { name: "at their own mass the planets keep apart for 200 years; 60 times heavier they collide", run: heavy },
-    Check { name: "a merger keeps mass and momentum", run: merger },
+    Check {
+        name: "a merger keeps mass, momentum and centre of mass, and looks like the sun or the heavier planet",
+        run: merger,
+    },
     Check { name: "only the belt uses the seed; its asteroids feel the giant and pull on nothing", run: belt },
     Check {
         name: "every body stays in view for 50 years at planet mass 1, and the sun for 300 years at 93",
@@ -194,7 +197,13 @@ fn merger() -> CheckResult {
             let (n, m, bases) = (e.bodies.len(), e.bodies[a].m + e.bodies[b].m, e.bodies[a].base + e.bodies[b].base);
             let (color, path) = (e.bodies[looks].color, e.bodies[looks].trail.clone());
             let (total, c) = (e.momentum(), centre(&e));
+            // Without mass the result still goes on from between the two,
+            // nearer the one that would be heavier.
+            let (x, y, k) = (&e.bodies[a], &e.bodies[b], e.bodies[a].base / bases);
+            let (p, v) = (x.p[0] * k + y.p[0] * (1.0 - k), x.v[1] * k + y.v[1] * (1.0 - k));
             e.merge();
+            let near = (e.bodies[a].p[0] - p).abs() < 1e-12 && (e.bodies[a].v[1] - v).abs() < 1e-12;
+            ensure(near || e.bodies[a].m > 0.0, || format!("{what}: does not go on from between the two"))?;
             ensure(e.merged() == 1 && e.bodies.len() == n - 1 && e.invariant(), || format!("{what} did not merge"))?;
             let (total2, c2) = (e.momentum(), centre(&e));
             let off =
@@ -273,8 +282,8 @@ fn in_view() -> CheckResult {
             ensure(lost.is_none(), || format!("{name}: {lost:?} is out of view at {:.1} years", e.time()))
         })?;
     }
-    // At 93 times the mass one planet is thrown out for good; the sun and the
-    // others must not leave the view the other way.
+    // At 93 times the mass planets are thrown out for good; the sun must not
+    // leave the view the other way.
     let mut e = orbits(&[("mass", f(93.0)), ("timescale", f(2.0))], 0);
     run_to(&mut e, 300.0, |e| ensure(!out(e, &e.bodies()[0]), || format!("no sun in view at {:.0} years", e.time())))?;
     ensure(e.bodies().iter().any(|b| out(&e, b)), || "nothing was thrown out, so this checks nothing".into())?;
