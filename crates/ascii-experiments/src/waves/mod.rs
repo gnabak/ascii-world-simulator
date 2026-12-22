@@ -20,8 +20,9 @@ pub const WIDTH: f64 = 48.0;
 pub const HEIGHT: f64 = 30.0;
 /// Grid cell (cm): 8 cells in the shortest wavelength.
 pub const H: f64 = 0.25;
-/// Hidden cells on each side.
-const MARGIN: usize = 24;
+/// Hidden cells on each side: 12 cm, half as long again as the longest wave,
+/// so that its loss sets in gently and little is thrown back.
+const MARGIN: usize = 48;
 const NX: usize = (WIDTH / H) as usize + 2 * MARGIN;
 const NY: usize = (HEIGHT / H) as usize + 2 * MARGIN;
 
@@ -285,7 +286,7 @@ impl Waves {
                 let out = (-x).max(x - WIDTH).max(-y).max(y - HEIGHT).max(0.0);
                 let k = j * NX + i;
                 self.open[k] = if in_barrier(x, y) || (out > 0.0 && !absorb) { 0.0 } else { 1.0 };
-                self.sponge[k] = 1.8 * (out / (MARGIN as f64 * H)).powi(2);
+                self.sponge[k] = (out / (MARGIN as f64 * H)).powi(3);
                 if matches!(self.scene(), DOUBLE_SLIT | SINGLE_SLIT) && (x - SHEET - H / 2.0).abs() < H / 2.0 {
                     self.driven.push(k);
                 }
@@ -304,7 +305,7 @@ impl Waves {
 
     /// One leapfrog step. Stable while a wave crosses less than 1/√2 of a
     /// cell per step; the margin's pull tightens that a little, but
-    /// even the fastest waves, c = 40, stay inside (3.64, limit 4).
+    /// even the fastest waves, c = 40, stay inside (3.58, limit 4).
     #[requires(dt > 0.0 && self.params.float("c") * dt / H < std::f64::consts::FRAC_1_SQRT_2)]
     fn advance(&mut self, dt: f64) {
         let (c, damping) = (self.params.float("c"), self.params.float("damping"));
@@ -314,7 +315,9 @@ impl Waves {
         // about 0.7 one wavelength away, from four cells.
         let omega = TAU * self.frequency();
         let push = if self.sources().is_empty() { 2.0 * c * omega / H } else { 2.25 * c * c / (H * H) };
-        let kick = push * dt * dt * cos(self.phase);
+        // Pushing at the phase halfway through the step makes the pushes add up
+        // to a pure wave; from the start of the step they would also lift it.
+        let kick = push * dt * dt * cos(self.phase + 0.5 * omega * dt);
         // In a closed tank the drive only moves water: what it adds in one
         // place is drawn evenly from the whole tank, or the level would rise.
         let ebb = self.closed.map_or(0.0, |cells| kick * self.driven.len() as f64 / cells as f64);
