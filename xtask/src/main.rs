@@ -347,8 +347,8 @@ fn sh(cmd: &str, args: &[&str], env: &[(&str, &str)]) -> bool {
 /// Throws away built copies of the crates whose tests carry their checkout's
 /// path to the golden frames. In a `target` copied from another checkout,
 /// cargo can take the other's tests for up to date, and those would read or
-/// overwrite the other's frames.
-fn drop_foreign_tests() -> bool {
+/// overwrite the other's frames. It always does so: cargo cannot tell.
+fn drop_path_tests() -> bool {
     sh("cargo", &["clean", "-p", "ascii-experiments", "-p", "ascii-cli"], &[])
 }
 
@@ -364,7 +364,7 @@ fn main() -> ExitCode {
         ["lock", "--check"] => lock(true),
         ["lock-guard", base] => lock_guard(base),
         ["bless"] => {
-            if drop_foreign_tests()
+            if drop_path_tests()
                 && sh("cargo", &["test", "-p", "ascii-experiments", "--test", "golden"], &[("BLESS", "1")])
             {
                 println!("golden frames updated; explain the change on a `Golden:` line in the commit message");
@@ -374,7 +374,8 @@ fn main() -> ExitCode {
             }
         }
         ["verify"] => {
-            if !drop_foreign_tests() {
+            if !drop_path_tests() {
+                eprintln!("verify failed at: cargo clean");
                 return ExitCode::FAILURE;
             }
             let steps: [(&str, &[&str]); 5] = [
