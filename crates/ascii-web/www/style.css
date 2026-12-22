@@ -67,6 +67,13 @@ nav {
   padding: 0 calc(var(--right) - 10px) 0 calc(var(--left) - 10px);
 }
 nav::-webkit-scrollbar { display: none; }
+nav.more-left, nav.more-right {
+  --fade: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+nav.more-left { --fade-left: 56px; }
+nav.more-right { --fade-right: 56px; }
 nav a {
   flex: none;
   padding: 6px 10px 8px;

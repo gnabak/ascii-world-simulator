@@ -170,9 +170,16 @@ async function main() {
     if (THUMBS[e.id]) a.append(thumbnail(THUMBS[e.id], getComputedStyle(a).color));
     a.append(e.title);
   }
-  // On a narrow screen the menu scrolls sideways: bring the current one in.
+  // On a narrow screen the menu scrolls sideways: bring the current one in,
   const nav = $("experiments"), here = nav.querySelector("[aria-current]");
   if (here) nav.scrollLeft = here.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
+  // and fade the side where there is more.
+  const fadeMenu = () => {
+    nav.classList.toggle("more-left", nav.scrollLeft > 4);
+    nav.classList.toggle("more-right", nav.scrollLeft < nav.scrollWidth - nav.clientWidth - 4);
+  };
+  nav.addEventListener("scroll", fadeMenu, { passive: true });
+  new ResizeObserver(fadeMenu).observe(nav);
 
   // Browsers limit how often a page may rewrite its URL (Safari throws), so
   // dragging a slider updates it once the drag pauses.
