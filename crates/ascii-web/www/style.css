@@ -35,7 +35,9 @@ header {
   border-bottom: 1px solid var(--line);
 }
 header .brand { color: var(--accent); text-decoration: none; }
-header nav { display: flex; gap: 2ch; flex: 1; }
+header nav { display: flex; flex-wrap: wrap; gap: 0 2ch; flex: 1; }
+/* Names wrap whole, never in the middle. */
+header a { white-space: nowrap; }
 header nav a { color: var(--dim); text-decoration: none; }
 header nav a[aria-current="page"] { color: var(--fg); }
 
