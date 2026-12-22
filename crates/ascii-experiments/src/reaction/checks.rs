@@ -22,7 +22,7 @@ pub static CHECKS: &[Check] = &[
     },
     Check { name: "waves keep moving", run: moving },
     Check { name: "one dividing drop becomes many, from each of six seeds", run: divides },
-    Check { name: "the starting drops are round", run: round },
+    Check { name: "the starting drops are round, with radii from 3 to 4", run: round },
     Check {
         name: "at the ends of the feed and kill sliders u stays within 0 to 1, and v within 0 to 1.2",
         run: extremes,
@@ -82,7 +82,7 @@ fn spreading() -> CheckResult {
         {
             let (u, v) = e.cell(cx + dx - 1, cy + dy - 1);
             ensure((pick(u, v) - rate * share).abs() < 1e-12, || {
-                format!("{what}: {} went to ({dx}, {dy})", pick(u, v))
+                format!("{what}: {} went to ({}, {})", pick(u, v), dx as i32 - 1, dy as i32 - 1)
             })?;
         }
         run(&mut e, 199);

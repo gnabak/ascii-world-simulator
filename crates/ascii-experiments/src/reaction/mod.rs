@@ -270,7 +270,8 @@ impl Experiment for Reaction {
     }
 
     fn invariant(&self) -> bool {
-        // Where drops overlap, food flowing in can lift v a little over 1.
+        // v stays below 1 in practice (the highest found is 0.99); 1.2 leaves
+        // room.
         self.u.iter().all(|u| (0.0..=1.0 + 1e-9).contains(u)) && self.v.iter().all(|v| (0.0..=1.2).contains(v))
     }
 }
