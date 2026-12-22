@@ -24,8 +24,11 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 | Id | What it shows |
 | --- | --- |
 | `ball` | Bouncing balls under gravity, losing speed at every bounce |
+| `pendulum` | Double pendulum: chaos, and how well each integrator keeps the energy |
+| `lorenz` | Lorenz attractor: tiny differences grow until the runs part |
+| `waves` | Wave tank: slits, interference, reflections and rain |
 
-Planned: double pendulum (chaos and integrator energy drift), Lorenz attractor.
+Planned: planets under gravity, reaction-diffusion.
 
 ## Try it locally
 

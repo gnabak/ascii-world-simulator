@@ -55,6 +55,13 @@ crates/ascii-experiments/src/pendulum/mod.rs :: Pendulum::momenta :: ensures :: 
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: Integrator::try_step :: requires :: dt . is_finite () && dt > 0.0 && sys . is_valid () && s . is_finite ()
 crates/ascii-experiments/src/pendulum/physics.rs :: System::normal_modes :: requires :: self . is_valid () && self . g > 0.0
+crates/ascii-experiments/src/waves/mod.rs :: Waves::cell :: requires :: (0.0 ..= WIDTH) . contains (& x) && (0.0 ..= HEIGHT) . contains (& y)
+crates/ascii-experiments/src/waves/mod.rs :: Waves::cell :: ensures :: | i : & usize | * i < NX * NY
+crates/ascii-experiments/src/waves/mod.rs :: Waves::height :: requires :: (0.0 ..= WIDTH) . contains (& x) && (0.0 ..= HEIGHT) . contains (& y)
+crates/ascii-experiments/src/waves/mod.rs :: Waves::is_wall :: requires :: (0.0 ..= WIDTH) . contains (& x) && (0.0 ..= HEIGHT) . contains (& y)
+crates/ascii-experiments/src/waves/mod.rs :: Waves::energy :: ensures :: | e : & f64 | e . is_finite ()
+crates/ascii-experiments/src/waves/mod.rs :: Waves::splash :: requires :: (0.0 ..= WIDTH) . contains (& x) && (0.0 ..= HEIGHT) . contains (& y)
+crates/ascii-experiments/src/waves/mod.rs :: Waves::advance :: requires :: dt > 0.0 && self . params . float ("c") * dt / H < std :: f64 :: consts :: FRAC_1_SQRT_2
 crates/ascii-render/src/cell.rs :: CellGrid::invariant :: body :: { self . cols > 0 && self . rows > 0 && self . cells . len () == self . cols * self . rows && self . cells . iter () . all (| c | is_allowed_glyph (c . ch)) }
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols > 0 && rows > 0
 crates/ascii-render/src/cell.rs :: CellGrid::new :: requires :: cols <= 4096 && rows <= 4096
@@ -138,6 +145,7 @@ b30ce65a3ba4e64cb7e2e77516f667db08cc9b3daaf5165cbf74c41b71fd1ed8 crates/ascii-co
 006e26e7d8f438727f0837cc98d0117fd79aad41d1d8fc030e9b5fe6edbdd526 crates/ascii-experiments/src/check.rs
 03ef10bfa9770663d8a4b6670ccfd15f07658023724b610c53415507c1dc0bff crates/ascii-experiments/src/lorenz/checks.rs
 a08c22d8e4e9362370919fbe5d4665e80560461ab267bd67ddb24bf5357081d0 crates/ascii-experiments/src/pendulum/checks.rs
+f5057ffd56e68754278478c2b89a76654a265407d6b84aa76950f8bacc01154a crates/ascii-experiments/src/waves/checks.rs
 01ff3cfd03ab9fc13f5ec03a3ff7819d154f11292949a39a500067252e701143 crates/ascii-experiments/tests/ball_details.rs
 497ff712a96f6b6ecc901573e8ac481586124d6ea31c7eb8cf67a6fcbfdefbed crates/ascii-experiments/tests/conformance.rs
 a86b15a5c31e8bb7eb388aa1e12d16a5cc9491c1d3a0247aa4c4c88a9caff066 crates/ascii-experiments/tests/golden.rs
