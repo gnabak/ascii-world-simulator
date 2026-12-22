@@ -133,7 +133,9 @@ pub fn encode(raster: &Raster, mode: Mode, threshold: f32, grid: &mut CellGrid) 
                         (false, false) => Cell::BLANK,
                         (true, false) => Cell { ch: '▀', fg: tc, bg: None },
                         (false, true) => Cell { ch: '▄', fg: bc, bg: None },
-                        (true, true) if tc == bc => Cell { ch: '█', fg: tc, bg: None },
+                        // An uncoloured lower half cannot be a background, so
+                        // the cell takes the upper colour rather than losing it.
+                        (true, true) if tc == bc || bc.is_none() => Cell { ch: '█', fg: tc, bg: None },
                         (true, true) => Cell { ch: '▀', fg: tc, bg: bc },
                     }
                 }
