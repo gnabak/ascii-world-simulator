@@ -1,100 +1,313 @@
 @font-face {
   font-family: "Cascadia Mono";
   src: url("fonts/cascadia-mono-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
   font-display: swap;
 }
 
+/* Two surfaces: the dark stage, where things are watched, and the pale
+   panel, where they are changed. Yellow marks what you can act on now. */
 :root {
-  --bg: #0d0f12;
-  --fg: #d6dbe2;
-  --dim: #7d8590; /* 5.2:1 on --bg, above WCAG AA's 4.5:1 */
-  --accent: #78dcaa;
-  --line: #2a2f36;
-  color-scheme: dark;
+  --stage: #0d0f12; /* same as BG in main.js: the simulation has no frame */
+  --light: #e9edf0;
+  --light-dim: #a3adb8; /* 8.4:1 on --stage */
+  --panel: #e3e8e6;
+  --ink: #15191d;
+  --ink-dim: #48525a; /* 6.4:1 on --panel */
+  --edge: #6b767e; /* 3.7:1 on --panel, 4.1:1 on --stage */
+  --yellow: #ffc629;
+  --pad: 16px;
+  --left: max(var(--pad), env(safe-area-inset-left));
+  --right: max(var(--pad), env(safe-area-inset-right));
+  --bar: calc(68px + env(safe-area-inset-bottom));
+  --mono: "Cascadia Mono", ui-monospace, monospace;
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
-html, body {
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--stage);
+  scroll-padding: 46vh 0 90px; /* tabbing leaves no control behind the picture or the bar */
+}
+body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 15px/1.4 "Cascadia Mono", ui-monospace, monospace;
+  background: var(--stage);
+  color: var(--light);
+  font: 17px/1.45 "Atkinson Hyperlegible Next", system-ui, sans-serif;
 }
-
+h1, p, dl, dd { margin: 0; }
 a { color: inherit; }
-.dim { color: var(--dim); }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 
+/* ---- header: every experiment as a small frame of itself ---- */
 header {
-  display: flex;
-  gap: 2ch;
-  align-items: baseline;
-  padding: 1ch 2ch;
-  border-bottom: 1px solid var(--line);
-}
-header .brand { color: var(--accent); text-decoration: none; }
-header nav { display: flex; flex-wrap: wrap; gap: 0 2ch; flex: 1; }
-/* Names wrap whole, never in the middle. */
-header a { white-space: nowrap; }
-/* On a phone the list goes below the title and the github link. */
-@media (max-width: 500px) {
-  header { flex-wrap: wrap; justify-content: space-between; }
-  header nav { order: 1; flex-basis: 100%; }
-}
-header nav a { color: var(--dim); text-decoration: none; }
-header nav a[aria-current="page"] { color: var(--fg); }
-
-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30ch;
-  gap: 2ch;
-  padding: 2ch;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding-top: env(safe-area-inset-top);
 }
-@media (max-width: 900px) {
-  main { grid-template-columns: 1fr; }
+header > a { display: flex; align-items: center; min-height: 48px; }
+.brand { padding-left: var(--left); font: 16px/1 var(--mono); text-decoration: none; }
+.source { padding: 0 var(--right) 0 16px; }
+nav {
+  position: relative; /* main.js reads offsets inside it */
+  order: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 calc(var(--right) - 10px) 0 calc(var(--left) - 10px);
 }
+nav::-webkit-scrollbar { display: none; }
+nav a {
+  flex: none;
+  padding: 6px 10px 8px;
+  color: var(--light-dim);
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+nav canvas { display: block; width: 70px; height: 40px; margin: 0 auto 4px; }
+nav a:hover { color: var(--light); }
+nav a[aria-current] { color: var(--yellow); }
+nav a:focus-visible { outline-offset: -3px; }
 
-h1 { font-size: 15px; font-weight: 400; color: var(--accent); margin: 0; }
-h1::before { content: "── "; color: var(--dim); }
-#blurb { margin: 0.5ch 0 1.5ch; }
+/* ---- phone and upright tablet: one column ---- */
+.intro { padding: 14px var(--right) 14px var(--left); }
+h1 { font-size: 30px; line-height: 1.1; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+#blurb { margin-top: 6px; max-width: 60ch; text-wrap: pretty; }
+#error { margin-top: 12px; padding: 10px 12px; background: var(--yellow); color: var(--ink); }
 
-canvas {
+.stage { display: contents; }
+#screen {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: block;
   width: 100%;
-  height: min(70vh, 60vw);
-  border: 1px solid var(--line);
+  /* --shape is the simulation's own width over height, set in main.js. */
+  height: min(100vw / var(--shape, 1.6), 42vh);
+  height: min(100vw / var(--shape, 1.6), 42svh);
+  border: solid var(--stage);
+  border-width: 6px 12px; /* not padding: main.js measures inside the border */
+  background: var(--stage);
 }
 
-#hud { margin: 1ch 0 0; white-space: pre-wrap; }
-#error { margin: 0 0 1ch; color: #ff9b8a; }
-.keys { margin: 0.5ch 0 0; }
-
-fieldset {
-  border: 1px solid var(--line);
-  margin: 0 0 2ch;
-  padding: 1ch 1.5ch;
-}
-legend { color: var(--accent); padding: 0 0.5ch; }
-
-label.row, .param {
+/* Fixed cells: a number that grows never moves its neighbours. */
+#hud {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.25ch;
-  margin: 0.75ch 0;
+  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  gap: 8px 12px;
+  padding: 12px var(--right) 16px var(--left);
 }
-.param .name { display: flex; justify-content: space-between; }
-input[type="range"] { width: 100%; accent-color: var(--accent); }
+@media (max-width: 599px) {
+  #hud:has(> :nth-child(4):last-child):not(:has(.wide)) { grid-template-columns: 1fr 1fr; }
+}
+#hud .wide { grid-column: span 2; }
+#hud dt { color: var(--light-dim); font-size: 15px; line-height: 1.2; }
+#hud dd { font: 18px/1.3 var(--mono); white-space: nowrap; }
+#hud .minus { text-indent: -1ch; } /* the sign hangs, so digits stay put */
+#hud small { margin-left: 5px; color: var(--light-dim); font: 15px/1 "Atkinson Hyperlegible Next", system-ui, sans-serif; }
 
 button {
-  font: inherit;
-  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
   background: none;
-  border: 1px solid var(--line);
-  padding: 0.25ch 1ch;
-  margin: 0 0.5ch 0.5ch 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
 }
-button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
-button[aria-checked="true"] { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+button svg { flex: none; width: 16px; height: 16px; fill: currentColor; }
+button:active { transform: translateY(1px); }
+.primary { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
+#pause .when-paused, #pause.paused .when-running { display: none; }
+#pause.paused .when-paused { display: inline; }
+
+.transport {
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: 1.15fr 0.9fr 1.1fr;
+  gap: 8px;
+  padding: 10px var(--right) calc(10px + env(safe-area-inset-bottom)) var(--left);
+  background: var(--stage);
+}
+.transport button { padding: 0 8px; }
+
+/* ---- panel ---- */
+.controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px 32px;
+  align-content: start;
+  padding: 20px var(--right) calc(var(--bar) + 24px) var(--left);
+  background: var(--panel);
+  color: var(--ink);
+}
+.controls :focus-visible { outline-color: var(--ink); }
+#params { display: contents; }
+.param { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; }
+.param label { font-weight: 600; }
+.param output { font: 16px/1.4 var(--mono); }
+.param > input[type="range"], .param > .select { grid-column: 1 / -1; }
+
+/* The slider is a row of dots with a large one to take hold of. The first
+   background layer is the panel with holes in it; --at comes from main.js. */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background:
+    radial-gradient(circle, transparent 2.3px, var(--panel) 2.8px) 0 50% / 8px 8px round no-repeat,
+    linear-gradient(to right, var(--ink) var(--at, 0%), var(--edge) var(--at, 0%)) center / 100% 8px no-repeat;
+  cursor: pointer;
+  touch-action: pan-y; /* a vertical drag scrolls the page */
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+}
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+}
+input[type="range"]::-moz-range-track { background: none; }
+
+.select { position: relative; margin-top: 4px; }
+.select::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 17px;
+  width: 9px;
+  height: 9px;
+  border: solid var(--ink);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 44px 0 14px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: #f6f8f7;
+  color: var(--ink);
+  font: inherit;
+}
+input[type="checkbox"] { width: 28px; height: 28px; margin: 8px 0; accent-color: var(--ink); }
+.param:has([type="checkbox"]) { align-items: center; }
+
+.run, .about { grid-column: 1 / -1; }
+.run { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.run button { flex: 1 1 auto; }
+.about { color: var(--ink-dim); font-size: 16px; max-width: 46ch; }
+
+/* Keys are shown only where there is likely to be a keyboard. */
+kbd { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  kbd {
+    display: inline-block;
+    min-width: 24px;
+    padding: 0 6px;
+    border: 1px solid;
+    border-radius: 4px;
+    font: 14px/20px var(--mono);
+    text-align: center;
+  }
+  button:hover { border-color: currentColor; }
+  .primary:hover { border-color: var(--light); }
+}
+@media (max-width: 599px) { .transport kbd { display: none; } } /* no room */
+
+@media (min-width: 700px) {
+  :root { --pad: 24px; }
+  h1 { font-size: 36px; }
+}
+
+/* ---- side by side: desktop, and a phone on its side ---- */
+@media (min-width: 1000px), (min-width: 600px) and (orientation: landscape) {
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
+  header { grid-template-columns: auto minmax(0, 1fr) auto; }
+  nav { order: 0; grid-column: auto; justify-content: safe center; padding: 4px 8px 0; }
+  main {
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr) clamp(290px, 30vw, 400px);
+    container-type: size;
+    background: var(--panel);
+    overflow-y: auto;
+  }
+  .stage {
+    grid-area: 1 / 1 / 3 / 2;
+    position: sticky;
+    top: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    height: calc(100vh - 100px); /* before Safari 16 */
+    height: 100cqh;
+    background: var(--stage);
+  }
+  /* The picture and the readouts share their left edge. */
+  #screen { position: static; border: 0; width: auto; height: auto; margin: 20px 24px 4px var(--left); min-width: 0; justify-self: stretch; align-self: stretch; }
+  .intro { padding: 24px var(--right) 8px 24px; color: var(--ink); }
+  .controls { grid-template-columns: 1fr; padding: 16px var(--right) 24px 24px; }
+  #hud dd { font-size: 20px; }
+  .transport button { padding: 0 14px; }
+  .transport { position: static; display: flex; padding: 4px 24px 20px var(--left); }
+}
+
+/* A phone on its side: names without pictures, buttons beside the picture. */
+@media (min-width: 600px) and (orientation: landscape) and (max-height: 500px) {
+  nav { justify-content: flex-start; margin-left: 14px; padding: 0; }
+  nav a { padding: 13px 10px; }
+  nav canvas { display: none; }
+  .stage { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); }
+  .transport {
+    grid-area: 1 / 1 / 3 / 2;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 8px 0 max(12px, env(safe-area-inset-left));
+  }
+  .transport button { width: 56px; height: 56px; padding: 0; }
+  .transport span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .transport kbd { display: none; }
+  .transport svg { width: 20px; height: 20px; }
+  #screen { margin: 4px 12px 0; }
+  #hud { padding: 4px 12px 8px; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 0 8px; }
+  #hud dd { font-size: 16px; }
+  .intro { padding-top: 14px; }
+  h1 { font-size: 26px; }
+}
