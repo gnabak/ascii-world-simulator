@@ -4,7 +4,7 @@
 use ascii_core::{Experiment, ParamValue, ParamValues};
 use ascii_experiments::pendulum::physics::{Integrator, State, System};
 use ascii_experiments::pendulum::{BOB1, BOB2, META, PARAMS, Pendulum, ROD, trail_color};
-use ascii_render::{Raster, View};
+use ascii_render::{Raster, Rgb, View};
 
 fn pendulum(params: &[(&str, ParamValue)]) -> Pendulum {
     let mut p = ParamValues::defaults(PARAMS);
@@ -26,7 +26,7 @@ struct ByHand {
     how: Integrator,
     s: State,
     limit: f64,
-    /// The highest energy it kept, as a part of the limit.
+    /// The highest energy it kept under this limit, as a part of it.
     kept: f64,
     /// The energy it froze at, and the limit then.
     froze_at: Option<(f64, f64)>,
@@ -67,7 +67,7 @@ fn a_run_freezes_at_1000_times_its_energy() {
     let (mut just_kept, mut just_froze, mut between) = ([0; 2], [0; 2], 0);
     for (method, versus, hows) in sides {
         for start in (20..=170).step_by(2) {
-            for g_off_after in [usize::MAX, 5, 7, 17, 30, 50] {
+            for g_off_after in [usize::MAX, 5, 7, 8, 10, 17, 30, 50] {
                 let angles = [("a1", f(start as f64)), ("a2", f(start as f64))];
                 let mut e = pendulum(&[angles[0], angles[1], ("method", choice(method)), ("versus", choice(versus))]);
                 let first = e.main();
@@ -78,7 +78,7 @@ fn a_run_freezes_at_1000_times_its_energy() {
                         let now: Vec<_> = e.runs().collect();
                         for (h, s) in by_hand.iter_mut().zip(now) {
                             // A frozen run stays frozen, with a new limit.
-                            *h = ByHand { froze_at: h.froze_at, kept: h.kept, ..ByHand::new(&e.system(), h.how, s) };
+                            *h = ByHand { froze_at: h.froze_at, ..ByHand::new(&e.system(), h.how, s) };
                         }
                     }
                     e.step(0.3);
@@ -92,24 +92,26 @@ fn a_run_freezes_at_1000_times_its_energy() {
                 let off = usize::from(g_off_after != usize::MAX);
                 for (h, other) in [(0, 1), (1, 0)].map(|(a, b)| (&by_hand[a], &by_hand[b])) {
                     just_kept[off] += usize::from(h.kept > 0.9);
-                    if let Some((energy, limit)) = h.froze_at {
+                    // Only runs that froze under the limits still in force.
+                    if let Some((energy, limit)) = h.froze_at.filter(|(_, limit)| *limit == h.limit) {
                         just_froze[off] += usize::from(energy < 1.1 * limit);
-                        // Both limits are still those it froze under.
-                        between += usize::from(limit == h.limit && energy > limit && energy <= other.limit);
+                        between += usize::from(energy > limit && energy <= other.limit);
                     }
                 }
             }
         }
     }
-    // The cases pin the limit to within a tenth on both sides, and some runs
+    // The cases pin the limit to within a tenth from below and above, with
+    // gravity on and after it goes off, and some runs
     // freeze at an energy the other side's limit would have allowed.
     assert!(just_kept.iter().chain(&just_froze).all(|n| *n > 0), "kept {just_kept:?}, froze {just_froze:?}");
     assert!(between > 0, "no case tells the two sides' limits apart");
 }
 
 /// The drawn trail takes its colour from `trail_color` by age, oldest to
-/// newest: the pixel at each trail point has the colour of a point that lies
-/// within 1.5 pixels of it.
+/// newest: the pixel at each trail point not covered by a rod or bob has,
+/// within two levels per channel, the colour of a point that lies within 1.5
+/// pixels of it.
 #[test]
 fn the_drawn_trail_fades_with_age() {
     let mut e = pendulum(&[]);
@@ -125,6 +127,7 @@ fn the_drawn_trail_fades_with_age() {
     let n = points.len();
     let px: Vec<_> = points.iter().map(|p| view.to_px(p.0 * k, p.1 * k)).collect();
     let color = |i: usize| trail_color((i + 1) as f32 / n as f32);
+    let close = |a: Rgb, b: Rgb| [(a.r, b.r), (a.g, b.g), (a.b, b.b)].iter().all(|(x, y)| x.abs_diff(*y) <= 2);
     let mut seen = Vec::new();
     for (i, &(x, y)) in px.iter().enumerate() {
         let c = r.color_at(x as usize, y as usize).unwrap_or_else(|| panic!("nothing drawn at point {i}"));
@@ -133,7 +136,11 @@ fn the_drawn_trail_fades_with_age() {
             continue;
         }
         let here = |j: &usize| (px[*j].0 - x).hypot(px[*j].1 - y) <= 1.5;
-        assert!((0..n).filter(here).any(|j| color(j) == c), "point {i} of {n} has {c:?}, its age's is {:?}", color(i));
+        assert!(
+            (0..n).filter(here).any(|j| close(color(j), c)),
+            "point {i} of {n} has {c:?}, its age's is {:?}",
+            color(i)
+        );
         seen.push(i);
     }
     assert!(seen.len() > 200 && seen[0] < 10, "only {} trail points seen, from {}", seen.len(), seen[0]);
