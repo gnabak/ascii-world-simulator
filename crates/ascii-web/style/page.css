@@ -139,10 +139,21 @@
     top: calc(anchor(bottom) + 4px);
     left: var(--left);
     left: anchor(left);
+    /* On a small phone it scrolls instead of leaving the screen. */
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 112px - env(safe-area-inset-top));
+    max-height: calc(100dvh - 112px - env(safe-area-inset-top));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 8px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--card);
+    /* A glow along the bottom while there is more; the cover above it scrolls
+       with the list and hides it at the end. */
+    background:
+      linear-gradient(transparent, var(--card) 60%) bottom / 100% 56px no-repeat local,
+      linear-gradient(transparent, rgb(255 255 255 / 0.3)) bottom / 100% 28px no-repeat scroll,
+      var(--card);
     color: var(--card-foreground);
   }
   #experiments:popover-open { display: grid; gap: 8px; }
@@ -211,6 +222,8 @@
     nav { order: 0; grid-column: auto; padding: 0; margin-left: 24px; }
     #experiments { top: calc(56px + env(safe-area-inset-top)); top: calc(anchor(bottom) + 4px); }
     #experiments:popover-open { grid-auto-flow: column; }
+    /* Beside the site name there is no room for every category. */
+    @media (max-width: 800px) { #experiments { left: var(--left); } }
     main {
       display: grid;
       grid-template: auto 1fr / minmax(0, 1fr) clamp(300px, 30vw, 400px);

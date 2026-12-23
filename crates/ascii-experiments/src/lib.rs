@@ -5,6 +5,7 @@
 //! [`REGISTRY`] with its category. The conformance tests run every registered
 //! experiment automatically.
 
+pub mod a_star;
 pub mod ball;
 pub mod check;
 pub mod lorenz;
@@ -26,6 +27,7 @@ pub static REGISTRY: &[Registration] = &[
     Registration { category: Category::Physics, meta: &orbits::META, build: orbits::Orbits::boxed },
     Registration { category: Category::Maths, meta: &reaction::META, build: reaction::Reaction::boxed },
     Registration { category: Category::Ai, meta: &swarm::META, build: swarm::Swarm::boxed },
+    Registration { category: Category::Algorithms, meta: &a_star::META, build: a_star::AStar::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -38,6 +40,7 @@ pub fn checks_for(id: &str) -> &'static [Check] {
         "orbits" => orbits::checks::CHECKS,
         "reaction" => reaction::checks::CHECKS,
         "swarm" => swarm::checks::CHECKS,
+        "a-star" => a_star::checks::CHECKS,
         _ => &[],
     }
 }
