@@ -1,4 +1,5 @@
-//! How the bodies and their trails look, and how much of space is in view.
+//! How the bodies and their trails look, and how much of space is in view. What
+//! the view follows is [`Orbits::camera`].
 
 use super::scenes::{BELT, BINARY, FIGURE_EIGHT};
 use super::{Body, Kind, Orbits};
