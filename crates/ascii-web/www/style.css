@@ -218,7 +218,8 @@ input[type="range"]::-moz-range-track { background: none; }
 /* Forced colours drop backgrounds: the track and the choice need lines. */
 @media (forced-colors: active) {
   input[type="range"] { forced-color-adjust: none; --yellow: Highlight; --edge: CanvasText; --panel: Canvas; }
-  #style :checked + span { outline: 3px solid Highlight; outline-offset: -3px; }
+  #style :checked + span { border: 3px solid Highlight; }
+  #style :focus-visible + span { outline-color: CanvasText; }
 }
 
 .select { position: relative; margin-top: 4px; }

@@ -124,7 +124,7 @@ async function main() {
       ctx.fillRect(0, 0, cols * cellW, rows * cellH);
     }
     // Anything that is not plain braille goes on top. No experiment has any
-    // today; block and box glyphs and text are kept for a second style.
+    // today.
     for (const i of others) {
       const x = (i % cols) * cellW, y = Math.floor(i / cols) * cellH;
       if (bg[i] !== NO_COLOR) {
@@ -202,7 +202,10 @@ async function main() {
     nav.classList.toggle("more-right", nav.scrollLeft < nav.scrollWidth - nav.clientWidth - 4);
   };
   nav.addEventListener("scroll", fadeMenu, { passive: true });
-  nav.addEventListener("focusin", (e) => e.target.scrollIntoView({ block: "nearest", inline: "center" }));
+  // Not for a press: the link would move away before the release, and no click follow.
+  nav.addEventListener("focusin", (e) => {
+    if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest", inline: "center" });
+  });
   new ResizeObserver(fadeMenu).observe(nav);
 
   // Browsers limit how often a page may rewrite its URL (Safari throws), so
@@ -305,7 +308,7 @@ async function main() {
     // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Space on a button reached by keyboard presses that button.
-    if (e.key === " " && tabbed && e.target.matches("button, a, input")) return;
+    if (e.key === " " && tabbed && e.target.matches("button, a")) return;
     switch (e.key) {
       case " ": e.preventDefault(); $("pause").click(); break;
       case ".": $("step").click(); break;
