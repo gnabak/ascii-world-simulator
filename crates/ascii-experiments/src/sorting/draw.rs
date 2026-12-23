@@ -1,7 +1,7 @@
 //! The picture: a row of bars. Those being compared or moved are lit up,
-//! and all turn green once they are in order.
+//! and all turn green once the algorithm is done.
 //! In the ramp mode brightness does that: `*` is a bar at rest, `%` one being
-//! compared and `@` one being moved, or in order at the end.
+//! compared and `@` one being moved, or any once it is done.
 
 use super::Sorting;
 use super::params::META;
