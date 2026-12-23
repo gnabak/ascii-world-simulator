@@ -1,10 +1,14 @@
 //! The pixels the page draws: which dots, in which colours. Protected by
 //! `contracts.lock`.
 
+use ascii_experiments::REGISTRY;
 use ascii_web::app::App;
 use ascii_web::paint::{contrast, dots, layout, lift};
 
-const EXPERIMENTS: [&str; 6] = ["ball", "pendulum", "lorenz", "waves", "orbits", "reaction"];
+/// The id of every experiment, so that a new one is covered by itself.
+fn experiments() -> impl Iterator<Item = &'static str> {
+    REGISTRY.iter().map(|r| r.meta.id)
+}
 
 fn run(exp: &str, seconds: f64) -> App {
     let mut a = App::from_query(&format!("exp={exp}")).unwrap();
@@ -14,7 +18,7 @@ fn run(exp: &str, seconds: f64) -> App {
 
 #[test]
 fn every_dot_of_every_braille_cell_is_one_pixel_in_its_own_colour() {
-    for exp in EXPERIMENTS {
+    for exp in experiments() {
         let mut a = run(exp, 1.0);
         a.resize(50, 20, 0.5);
         let (chars, px) = (a.chars(), dots(&a));
@@ -63,7 +67,7 @@ fn neighbours_keep_their_own_colours() {
 
 #[test]
 fn no_dot_is_too_dim_and_brighter_stays_brighter() {
-    for exp in EXPERIMENTS {
+    for exp in experiments() {
         for p in dots(&run(exp, 5.0)).chunks(4).filter(|p| p[3] > 0) {
             assert!(contrast([p[0], p[1], p[2]]) >= 3.0, "{exp}: {p:?} has {:.2}", contrast([p[0], p[1], p[2]]));
         }
