@@ -11,6 +11,7 @@ pub mod lorenz;
 pub mod orbits;
 pub mod pendulum;
 pub mod reaction;
+pub mod swarm;
 pub mod waves;
 
 use ascii_core::{Category, Experiment, ParamValues, Registration, Runner};
@@ -24,6 +25,7 @@ pub static REGISTRY: &[Registration] = &[
     Registration { category: Category::Physics, meta: &waves::META, build: waves::Waves::boxed },
     Registration { category: Category::Physics, meta: &orbits::META, build: orbits::Orbits::boxed },
     Registration { category: Category::Maths, meta: &reaction::META, build: reaction::Reaction::boxed },
+    Registration { category: Category::Ai, meta: &swarm::META, build: swarm::Swarm::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -35,6 +37,7 @@ pub fn checks_for(id: &str) -> &'static [Check] {
         "waves" => waves::checks::CHECKS,
         "orbits" => orbits::checks::CHECKS,
         "reaction" => reaction::checks::CHECKS,
+        "swarm" => swarm::checks::CHECKS,
         _ => &[],
     }
 }

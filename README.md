@@ -29,6 +29,7 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 | `waves` | Physics | Wave tank: slits, interference, reflections and rain |
 | `orbits` | Physics | Planets under gravity: calm, colliding, in a figure eight or around two suns |
 | `reaction` | Maths | Reaction-diffusion: coral, dividing dots, mazes, holes and waves |
+| `swarm` | AI | Flocking birds: separation, alignment and cohesion, two flocks, and a hawk |
 
 ## Try it locally
 
