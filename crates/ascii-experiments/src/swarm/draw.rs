@@ -1,5 +1,5 @@
-//! The picture: every bird is a short dash with a bright head, so that you
-//! can see where it is going even in a still frame.
+//! The picture: every bird is a short dash along its flight, brighter at the
+//! head, so that you can see how the flock streams.
 
 use super::rules::{Vec2, length, minus, times};
 use super::{Bird, Swarm};
@@ -10,9 +10,9 @@ pub const FLOCK_COLOURS: [Rgb; 2] = [Rgb::new(130, 210, 255), Rgb::new(255, 190,
 pub const HAWK_COLOUR: Rgb = Rgb::new(255, 100, 90);
 
 /// Length of a bird, but never less than `MIN_DOTS` dots: on a phone the whole
-/// view is only about 90 dots wide.
+/// view is only 100 or so dots wide, and a single dot has no direction.
 const BIRD: f64 = 0.06;
-const MIN_DOTS: f64 = 2.5;
+const MIN_DOTS: f64 = 3.0;
 
 pub fn draw(swarm: &Swarm, raster: &mut Raster, view: &View) {
     for bird in &swarm.birds {

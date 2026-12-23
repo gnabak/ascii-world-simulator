@@ -2,9 +2,10 @@
 //! Protected by `contracts.lock`.
 
 use super::params::{HAWK, META, PARAMS};
-use super::rules::{CRUISE, FEAR, ROOM, SIGHT, Vec2, length, minus};
-use super::{Bird, FLOCK_COLOURS, HAWK_COLOUR, Swarm};
+use super::rules::{CRUISE, EDGE, FEAR, ROOM, SIGHT, Vec2, length, minus};
+use super::{Bird, FLOCK_COLOURS, HAWK_COLOUR, MAX_SPEED, Swarm, fly};
 use crate::check::{Check, CheckResult, ensure};
+use ascii_core::math::{cos, sin};
 use ascii_core::{Experiment, ParamValue, ParamValues};
 use ascii_render::{CellGrid, Mode, Raster, View, encode, pixel_aspect, pixels_per_cell};
 
@@ -14,6 +15,7 @@ pub static CHECKS: &[Check] = &[
     Check { name: "alignment alone gives birds in sight one common velocity, and only those", run: alignment },
     Check { name: "cohesion alone brings birds in sight together, and only those", run: cohesion },
     Check { name: "each rule pushes in proportion to its slider", run: sliders },
+    Check { name: "all birds decide before any moves: a mirrored pair stays mirrored", run: at_once },
     Check { name: "from random directions the birds come to agree; without alignment they do not", run: flocks },
     Check { name: "without separation the birds crowd together", run: crowding },
     Check { name: "two flocks keep apart: a bird follows its own flock but gives room to all", run: two_flocks },
@@ -144,6 +146,14 @@ fn sliders() -> CheckResult {
     Ok(())
 }
 
+fn at_once() -> CheckResult {
+    let mut s = only(&[([-0.05, 0.0], [0.1, 0.3]), ([0.05, 0.0], [-0.1, 0.3])], [1.0; 3]);
+    run(&mut s, 0.5);
+    let [a, b] = [0, 1].map(|i| s.birds()[i]);
+    let same = a.position[0] == -b.position[0] && a.position[1] == b.position[1];
+    ensure(same, || format!("the pair is no longer mirrored: {:?} and {:?}", a.position, b.position))
+}
+
 /// The average of `measure` from 10 to 20 seconds, over two seeds.
 fn average(params: &[(&str, ParamValue)], measure: fn(&Swarm) -> f64) -> f64 {
     let mut sum = 0.0;
@@ -207,13 +217,14 @@ fn hawk() -> CheckResult {
     for name in SCENES {
         ensure(swarm(&[scene(name)], 0).hawk().is_some() == (name == "hawk"), || format!("{name}: wrong hawk"))?;
     }
-    // One bird inside the hawk's reach, one outside it, with the rules off.
+    // One bird outside the hawk's reach, one inside it, with the rules off.
+    // The nearest is not the first, so a hawk after the first bird fails.
     let still = |x: f64, y: f64| ([x, y], [0.0, 0.0]);
-    let mut s = only(&[still(0.5 * FEAR, 0.0), still(0.0, -1.1 * FEAR)], [0.0; 3]);
+    let mut s = only(&[still(0.0, -1.1 * FEAR), still(0.5 * FEAR, 0.0)], [0.0; 3]);
     s.params.set(PARAMS, "scene", ParamValue::Choice(HAWK)).expect("scene");
     s.hawk = Some(Bird { position: [0.0, 0.0], velocity: [0.0, 0.0], flock: 0 });
     s.step(META.dt);
-    let (near, far) = (s.birds()[0].velocity, s.birds()[1].velocity);
+    let (far, near) = (s.birds()[0].velocity, s.birds()[1].velocity);
     ensure(near[0] > 0.0 && near[1] == 0.0 && far == [0.0, 0.0], || format!("near bird {near:?}, far bird {far:?}"))?;
     let v = s.hawk().expect("hawk").velocity;
     ensure(v[0] > 0.0 && v[1] == 0.0, || format!("the hawk flew {v:?}, not at the nearest bird"))?;
@@ -223,11 +234,27 @@ fn hawk() -> CheckResult {
         let hawk = s.hawk().expect("hawk");
         s.birds().iter().map(|b| gap(b, &hawk)).fold(f64::MAX, f64::min)
     };
-    let gap = average(&[scene("hawk")], clear);
-    ensure(gap > 0.1, || format!("the nearest bird is {gap:.3} from the hawk on average"))
+    let (gap, usual) = (average(&[scene("hawk")], clear), average(&[scene("hawk")], spacing));
+    ensure(gap > 1.3 * usual, || format!("birds keep {gap:.3} from the hawk and {usual:.3} from each other"))?;
+
+    // With a bird always far ahead it gets faster than they cruise, to 0.8.
+    let mut s = only(&[still(1.5, 0.0)], [0.0; 3]);
+    s.hawk = Some(Bird { position: [-1.3, 0.0], velocity: [0.0, 0.0], flock: 0 });
+    let mut top = 0.0_f64;
+    for _ in 0..240 {
+        s.step(META.dt);
+        top = top.max(length(s.hawk().expect("hawk").velocity));
+    }
+    ensure(top > 0.75 && top < 0.81, || format!("the hawk reaches speed {top:.2}"))
 }
 
 fn in_view() -> CheckResult {
+    // The worst case: top speed into the edge, pushing outwards all the way.
+    let mut b = Bird { position: [META.world.x_max - EDGE, 0.0], velocity: [MAX_SPEED, 0.0], flock: 0 };
+    for _ in 0..240 {
+        fly(&mut b, [100.0, 0.0], META.dt);
+        ensure(b.position[0] < META.world.x_max, || format!("pushed out of view to x = {}", b.position[0]))?;
+    }
     for name in SCENES {
         for corner in 0..8 {
             let at = |i: usize| f(if corner >> i & 1 == 1 { 3.0 } else { 0.0 });
@@ -320,6 +347,20 @@ fn renders() -> CheckResult {
                 ensure(shows(HAWK_COLOUR) == (name == "hawk"), || format!("{what}: wrong hawk"))?;
             }
         }
+    }
+    // At phone size a lone bird is a dash, not a dot, and the hawk is bigger.
+    for turn in 0..16 {
+        let angle = turn as f64 * std::f64::consts::TAU / 16.0;
+        let mut s = only(&[([0.0, 0.0], [CRUISE * cos(angle), CRUISE * sin(angle)])], [0.0; 3]);
+        let lit = |s: &Swarm| {
+            let mut raster = Raster::new(90, 112);
+            s.draw(&mut raster, &View::fit(-1.6, 1.6, -1.0, 1.0, 90, 112, 1.0));
+            (0..90 * 112).filter(|i| raster.get(i % 90, i / 90) > 0.5).count()
+        };
+        let bird = lit(&s);
+        s.hawk = Some(Bird { position: [1.0, 0.5], ..s.birds()[0] });
+        let hawk = lit(&s) - bird;
+        ensure(bird >= 3 && hawk >= 2 * bird, || format!("turned {turn}/16: bird {bird} dots, hawk {hawk}"))?;
     }
     // The dash points back from the head, against the flight.
     let s = only(&[([0.0, 0.0], [CRUISE, 0.0])], [0.0; 3]);

@@ -61,7 +61,7 @@ pub fn flee(to_hawk: Vec2) -> Vec2 {
     if distance > 0.0 && distance < FEAR { times(to_hawk, -(1.0 - distance / FEAR) / distance) } else { [0.0; 2] }
 }
 
-/// Keep the pace: speed up when slower than cruising, slow down when faster.
+/// Keep the pace: speed up when slower than `cruise`, slow down when faster.
 #[ensures(|p: &Vec2| p.iter().all(|v| v.is_finite()))]
 pub fn pace(velocity: Vec2, cruise: f64) -> Vec2 {
     let speed = length(velocity);

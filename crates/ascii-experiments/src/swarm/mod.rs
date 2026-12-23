@@ -34,12 +34,13 @@ const MAX_PUSH: f64 = 3.0;
 /// The fastest anything flies.
 pub const MAX_SPEED: f64 = 1.0;
 /// Strength of the turn at the edge. Slowing down from `MAX_SPEED` while
-/// pushing outwards with `MAX_PUSH` needs at least 10 to stop within `EDGE`.
+/// pushing outwards with `MAX_PUSH` needs at least 9 to stop within `EDGE`.
 const TURN_BACK: f64 = 12.0;
 
-/// The hawk cruises a little faster than the birds, but turns more lazily.
-const HAWK_CRUISE: f64 = 0.6;
-const HAWK_CHASE: f64 = 1.2;
+/// The hawk flies faster than the birds cruise, but is slow to change course,
+/// so it shoots past them when they turn.
+const HAWK_SPEED: f64 = 0.8;
+const HAWK_TURN: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bird {
@@ -128,8 +129,8 @@ impl Swarm {
     fn push_on_hawk(&self, hawk: Bird) -> Vec2 {
         let ways = self.birds.iter().map(|b| minus(b.position, hawk.position));
         let nearest = ways.min_by(|a, b| length(*a).total_cmp(&length(*b))).unwrap_or([0.0; 2]);
-        let chase = times(nearest, HAWK_CHASE / length(nearest).max(1e-9));
-        plus(chase, times(rules::pace(hawk.velocity, HAWK_CRUISE), PACE))
+        let wanted = times(nearest, HAWK_SPEED / length(nearest).max(1e-9));
+        times(minus(wanted, hawk.velocity), HAWK_TURN)
     }
 
     /// How well the birds agree on a direction with the mates they see, from
