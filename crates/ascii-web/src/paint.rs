@@ -57,7 +57,7 @@ pub fn dots(app: &App) -> Vec<u8> {
     // Neighbours differ a little, but a frame has few colours in all, and
     // `lift` is slow: remember the last one for each hash.
     let mut seen = [(DEFAULT_FG, lift(DEFAULT_FG)); 1024];
-    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % raster.width(), i / raster.width());
         if raster.get(x, y) < LIT {
             continue;
@@ -68,7 +68,7 @@ pub fn dots(app: &App) -> Vec<u8> {
             *slot = (color, lift(color));
         }
         let [r, g, b] = slot.1;
-        pixel.copy_from_slice(&[r, g, b, 255]);
+        *pixel = [r, g, b, 255];
     }
     out
 }
