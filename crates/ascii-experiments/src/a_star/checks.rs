@@ -302,7 +302,7 @@ fn hud() -> CheckResult {
     ensure(shown(&w) == want, || format!("at the start {:?}", shown(&w)))?;
     find(&mut w);
     let steps = (w.search.way_back(&w.map).len() - 1) as f64;
-    let searched = (0..NX * NY).filter(|i| w.search.is_searched((i % NX, i / NX))).count() as f64;
+    let searched = w.search.turns() as f64;
     let want = [("searched", searched, "squares"), ("way found", steps, "steps"), ("shortest", best, "steps")];
     ensure(shown(&w) == want && searched >= steps, || format!("at the end {:?}, not {want:?}", shown(&w)))
 }

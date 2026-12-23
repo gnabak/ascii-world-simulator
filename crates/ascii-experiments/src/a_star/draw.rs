@@ -1,7 +1,7 @@
 //! The picture. Size tells the squares apart as well as colour: walls fill
 //! theirs, squares waiting to be searched are big dots, searched ones small.
-//! In the ramp mode, where a square is one or two characters, brightness does
-//! that: `+` is searched, `*` waiting, `#` a wall and `@` the way.
+//! In the ramp mode, where a square is only a few characters, brightness
+//! does that: `+` is searched, `*` waiting, `#` a wall and `@` the way.
 
 use super::AStar;
 use super::map::{NX, NY, Square, at};
