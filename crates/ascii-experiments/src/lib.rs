@@ -2,8 +2,8 @@
 //!
 //! To add one: copy `ball/`, implement
 //! `Experiment`, write its acceptance checks in `checks.rs`, and add it to
-//! [`REGISTRY`]. The conformance tests run every registered experiment
-//! automatically.
+//! [`REGISTRY`] with its category. The conformance tests run every registered
+//! experiment automatically.
 
 pub mod ball;
 pub mod check;
@@ -13,17 +13,17 @@ pub mod pendulum;
 pub mod reaction;
 pub mod waves;
 
-use ascii_core::{Experiment, ParamValues, Registration, Runner};
+use ascii_core::{Category, Experiment, ParamValues, Registration, Runner};
 pub use check::{Check, CheckResult};
 
 /// Every experiment, in gallery order.
 pub static REGISTRY: &[Registration] = &[
-    Registration { meta: &ball::META, build: ball::Ball::boxed },
-    Registration { meta: &pendulum::META, build: pendulum::Pendulum::boxed },
-    Registration { meta: &lorenz::META, build: lorenz::Lorenz::boxed },
-    Registration { meta: &waves::META, build: waves::Waves::boxed },
-    Registration { meta: &orbits::META, build: orbits::Orbits::boxed },
-    Registration { meta: &reaction::META, build: reaction::Reaction::boxed },
+    Registration { category: Category::Physics, meta: &ball::META, build: ball::Ball::boxed },
+    Registration { category: Category::Physics, meta: &pendulum::META, build: pendulum::Pendulum::boxed },
+    Registration { category: Category::Maths, meta: &lorenz::META, build: lorenz::Lorenz::boxed },
+    Registration { category: Category::Physics, meta: &waves::META, build: waves::Waves::boxed },
+    Registration { category: Category::Physics, meta: &orbits::META, build: orbits::Orbits::boxed },
+    Registration { category: Category::Maths, meta: &reaction::META, build: reaction::Reaction::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -37,6 +37,11 @@ pub fn checks_for(id: &str) -> &'static [Check] {
         "reaction" => reaction::checks::CHECKS,
         _ => &[],
     }
+}
+
+/// The experiments of one category, in gallery order.
+pub fn in_category(category: Category) -> impl Iterator<Item = &'static Registration> {
+    REGISTRY.iter().filter(move |r| r.category == category)
 }
 
 pub fn find(id: &str) -> Option<&'static Registration> {

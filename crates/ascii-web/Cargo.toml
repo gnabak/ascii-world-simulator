@@ -42,8 +42,6 @@ features = [
     "Location",
     "MediaQueryList",
     "Navigator",
-    "ScrollIntoViewOptions",
-    "ScrollLogicalPosition",
     "Window",
 ]
 

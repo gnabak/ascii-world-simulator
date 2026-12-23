@@ -95,8 +95,32 @@ pub trait Experiment {
     fn invariant(&self) -> bool;
 }
 
+/// What kind of simulation an experiment is. Groups the website's menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Physics,
+    Maths,
+    Ai,
+    Algorithms,
+}
+
+impl Category {
+    /// Every category, in menu order.
+    pub const ALL: [Category; 4] = [Category::Physics, Category::Maths, Category::Ai, Category::Algorithms];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::Physics => "Physics",
+            Category::Maths => "Maths",
+            Category::Ai => "AI",
+            Category::Algorithms => "Algorithms",
+        }
+    }
+}
+
 /// Entry in the experiment registry.
 pub struct Registration {
+    pub category: Category,
     pub meta: &'static ExperimentMeta,
     pub build: fn() -> Box<dyn Experiment>,
 }

@@ -128,20 +128,24 @@
   header > a { display: flex; align-items: center; min-height: 48px; font-weight: 600; }
   .brand { padding-left: var(--left); }
   .source { padding: 0 var(--right) 0 16px; }
-  nav {
-    order: 1;
-    grid-column: 1 / -1;
-    display: flex;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 0 calc(var(--right) - 12px) 8px calc(var(--left) - 12px);
-    --fade: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+  nav { order: 1; grid-column: 1 / -1; padding: 0 var(--right) 8px var(--left); }
+  #menu { anchor-name: --menu; }
+  /* Under its button; at the page's edge where the browser has no anchors. */
+  #experiments {
+    position: absolute;
+    position-anchor: --menu;
+    inset: auto;
+    top: calc(101px + env(safe-area-inset-top));
+    top: calc(anchor(bottom) + 4px);
+    left: var(--left);
+    left: anchor(left);
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--card-foreground);
   }
-  nav::-webkit-scrollbar { display: none; }
-  nav[data-more-left="true"] { --fade-left: 56px; }
-  nav[data-more-right="true"] { --fade-right: 56px; }
-  nav:is([data-more-left="true"], [data-more-right="true"]) { -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+  #experiments:popover-open { display: grid; gap: 8px; }
 
   .intro { padding: 16px var(--right) 12px var(--left); }
   h1 { font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
@@ -204,7 +208,9 @@
   @media (min-width: 1000px), (min-width: 600px) and (orientation: landscape) {
     #main { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
     header { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 56px; }
-    nav { order: 0; grid-column: auto; align-items: center; padding: 0 8px; margin-left: 16px; }
+    nav { order: 0; grid-column: auto; padding: 0; margin-left: 24px; }
+    #experiments { top: calc(56px + env(safe-area-inset-top)); top: calc(anchor(bottom) + 4px); }
+    #experiments:popover-open { grid-auto-flow: column; }
     main {
       display: grid;
       grid-template: auto 1fr / minmax(0, 1fr) clamp(300px, 30vw, 400px);
