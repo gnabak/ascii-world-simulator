@@ -218,13 +218,18 @@ impl Sim {
                 let target = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
                 target.is_some_and(|t| t.matches(css).unwrap_or(false))
             };
-            // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone, and Space to
-            // a button reached by keyboard.
+            let menu_open = || {
+                let open = browser::window().document().map(|d| d.query_selector("#experiments:popover-open"));
+                matches!(open, Some(Ok(Some(_))))
+            };
+            // Leave browser shortcuts (Ctrl+R, Cmd+=, ...) alone, Space to a
+            // button reached by keyboard, and every key to the open menu.
             if e.ctrl_key()
                 || e.meta_key()
                 || e.alt_key()
                 || on("input:not([type=radio]), select, textarea")
                 || (e.key() == " " && *tabbed.read() && on("button, a"))
+                || menu_open()
             {
                 return;
             }
