@@ -262,6 +262,20 @@ try {
     same(await page.evaluate(() => document.activeElement.textContent), "Bouncing balls", "first link");
     await page.keyboard.press("Escape");
     check(!(await page.locator("#experiments").isVisible()), "Escape left the menu open");
+    // Shortcuts rest while it is open, and Space presses its button; then they are back.
+    await pause(page);
+    await settle(page);
+    const before = [await query(page), await readouts(page), await page.locator("output[for=speed]").innerText()];
+    await page.click("#menu");
+    for (const key of ["s", "r", ".", "+", "-"]) await page.keyboard.press(key);
+    await settle(page);
+    same([await query(page), await readouts(page), await page.locator("output[for=speed]").innerText()], before, "shortcuts with the menu open");
+    await page.keyboard.press(" ");
+    check(await isPaused(page), "Space with the menu open played");
+    check(!(await page.locator("#experiments").isVisible()), "Space on the menu's button left it open");
+    await page.keyboard.press("s");
+    await settle(page);
+    check((await query(page)) !== before[0], "s does nothing after the menu closed");
   });
 
   // Layout: nothing sticks out, the buttons are in view, targets are large.
