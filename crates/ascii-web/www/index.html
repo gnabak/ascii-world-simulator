@@ -17,9 +17,8 @@
   <p id="wait">Loading the simulation… <noscript>This page needs JavaScript and WebAssembly.</noscript></p>
   <script type="module">
     // The page itself is Rust: src/page.rs.
-    import init from "./pkg/ascii_web.js";
     const wait = document.getElementById("wait");
-    init().then(() => wait.remove(), (e) => {
+    import("./pkg/ascii_web.js").then((m) => m.default()).then(() => wait.remove(), (e) => {
       wait.textContent = `The page failed to start: ${e.message ?? e}`;
       console.error(e);
     });

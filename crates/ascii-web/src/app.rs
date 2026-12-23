@@ -1,5 +1,5 @@
-//! Platform-independent state of the web page, tested natively. The
-//! `wasm_bindgen` wrapper in `lib.rs` only forwards calls.
+//! Platform-independent state of the web page, tested natively.
+//! [`crate::page`] shows it.
 
 use ascii_contracts::{ensures, requires};
 // `MAX_TICKS_PER_FRAME` is only used by a contract, which release builds leave out.
@@ -10,7 +10,7 @@ use ascii_core::{ExperimentMeta, LIT, ParamKind, ParamValue, ParamValues, Runner
 use ascii_experiments::{REGISTRY, find, runner};
 use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode, Raster, encode};
 
-/// Colour sentinel for "no colour" in the flat arrays handed to JavaScript.
+/// Colour sentinel for "no colour" in the flat arrays.
 pub const NO_COLOR: u32 = 0xFFFF_FFFF;
 
 /// Largest grid side, in cells, the page may ask for.

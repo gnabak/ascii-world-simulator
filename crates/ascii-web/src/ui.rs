@@ -27,7 +27,10 @@ pub fn Button(
     children: Element,
 ) -> Element {
     let look = match variant {
-        ButtonVariant::Default => "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
+        ButtonVariant::Default => {
+            // The border shows in forced colours, which drop the background.
+            "border border-transparent bg-primary text-primary-foreground shadow-xs hover:bg-primary/90"
+        }
         ButtonVariant::Outline => {
             "border border-input bg-background shadow-xs hover:bg-accent hover:text-accent-foreground"
         }

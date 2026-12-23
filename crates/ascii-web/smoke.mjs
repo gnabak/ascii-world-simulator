@@ -70,21 +70,21 @@ const pixels = (page) => page.evaluate(() => {
 
 try {
   // Every experiment runs, draws and has working controls.
-  for (const exp of EXPERIMENTS) {
+  for (const exp of [...EXPERIMENTS, "pendulum&versus=euler"]) {
+    const address = `?exp=${exp.replace("&", "&seed=42&mode=braille&")}` + (exp.includes("&") ? "" : "&seed=42&mode=braille");
     on(`?exp=${exp}`, {}, async (page) => {
       await page.waitForFunction(() => Number(document.querySelector("#hud dd").textContent) > 60);
       check((await pixels(page)).lit > 100, "the picture is blank");
       check(!/NaN|inf|diverged/.test(await readouts(page)), `readouts ${await readouts(page)}`);
-      same(await query(page), `?exp=${exp}&seed=42&mode=braille`, "address");
+      same(await query(page), address, "address");
       check((await page.title()).startsWith(await page.locator("h1").innerText()), "title");
-      check((await page.locator("#screen").getAttribute("aria-label")).includes("tick "), "canvas label");
       for (const input of await page.locator("main input, main select").all()) {
         const id = await input.getAttribute("id");
         check(id === null || (await page.locator(`label[for="${id}"]`).count()) === 1, `${id} has no label`);
       }
       await page.locator("main [id^=p-][type=range]").first().press("ArrowRight");
       await settle(page);
-      check((await query(page)) !== `?exp=${exp}&seed=42&mode=braille`, "a slider did not change the address");
+      check((await query(page)) !== address, "a slider did not change the address");
     });
   }
 
@@ -102,6 +102,7 @@ try {
   }
   on("?exp=waves&wavelength=5&scene=rain", {}, async (page) => {
     same(await page.inputValue("#p-wavelength"), "5", "slider");
+    same(await page.locator("#speed").getAttribute("aria-keyshortcuts"), "- +", "shortcuts of the speed slider");
     same(await page.inputValue("#p-scene"), "rain", "choice");
     await page.selectOption("#p-scene", "one-source");
     await settle(page);
@@ -138,11 +139,49 @@ try {
     check((await query(page)) !== seeded, "Space on a button reached by Tab did not press it");
     await page.keyboard.press("+");
     same(await page.locator("output[for=speed]").innerText(), "1.2×", "speed");
+    await page.keyboard.press("-");
+    same(await page.locator("output[for=speed]").innerText(), "1.0×", "speed");
+    await page.keyboard.press(".");
+    await page.keyboard.press("r");
+    same(await tick(page), 0, "tick after r");
     await page.click("#copy");
     await page.waitForFunction(() => document.getElementById("copy").textContent === "Copied");
     same(await page.evaluate(() => navigator.clipboard.readText()), page.url(), "copied link");
   });
   on("?exp=ball", { reducedMotion: "reduce" }, async (page) => check(await isPaused(page), "reduced motion plays"));
+
+  // What a screen reader hears of the picture follows the page, also while it is paused.
+  on("?exp=ball", { reducedMotion: "reduce" }, async (page) => {
+    const label = () => page.locator("#screen").getAttribute("aria-label");
+    const agrees = async (what) => {
+      await page.waitForTimeout(1300);
+      const shown = await page.locator("#hud > div").evaluateAll((all) => all.map((d) =>
+        [d.querySelector("dt").textContent, d.querySelector("dd").firstChild.textContent, d.querySelector("small").textContent].join(" ").trim()));
+      same(await label(), `Bouncing balls. ${[...shown, "[paused]"].join("   ")}`, `canvas label after ${what}`);
+    };
+    for (let i = 0; i < 5; i++) await page.keyboard.press(".");
+    await agrees("steps");
+    await page.locator("#p-n").press("ArrowRight");
+    await agrees("a setting");
+    await page.locator("#speed").fill("0.1");
+    await page.click("#pause");
+    await page.waitForTimeout(1300);
+    check(!(await label()).includes("[paused]"), "the canvas label says paused");
+    await page.click("#pause");
+    await agrees("a pause");
+  });
+
+  // A file that does not arrive is an error message, not an endless wait.
+  for (const file of ["ascii_web.js", "ascii_web_bg.wasm"]) {
+    queue.push(async () => {
+      const page = await browser.newPage();
+      await page.route(`**/${file}`, (route) => route.abort());
+      await page.goto(site);
+      await page.waitForFunction(() => document.getElementById("wait").textContent.includes("failed to start"), null, { timeout: 5000 })
+        .catch(() => check(false, `no message without ${file}`));
+      await page.close();
+    });
+  }
 
   // Braille has round dots, whose edges have more shades, and solid whole squares; the menu keeps the choice.
   on("?exp=ball", {}, async (page) => {

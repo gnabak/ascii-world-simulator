@@ -42,6 +42,10 @@ fn with_unit(number: &str, unit: &str) -> String {
     }
 }
 
+fn describe(app: &App) -> String {
+    format!("{}. {}", app.meta().title, app.hud())
+}
+
 /// The running simulation and what the page shows of it. A handle: copies
 /// share one simulation.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,6 +53,8 @@ struct Sim {
     app: CopyValue<App>,
     stage: CopyValue<Option<Stage>>,
     readouts: Signal<Vec<Readout>>,
+    /// What a screen reader hears of the picture.
+    label: Signal<String>,
     paused: Signal<bool>,
     speed: Signal<f64>,
     mode: Signal<&'static str>,
@@ -78,6 +84,7 @@ impl Sim {
             app,
             stage: use_hook(|| CopyValue::new(None)),
             readouts: use_signal(|| app.read().readouts()),
+            label: use_signal(|| describe(&app.read())),
             paused: use_signal(|| app.read().paused()),
             speed: use_signal(|| app.read().speed()),
             mode: use_signal(|| app.read().mode()),
@@ -163,6 +170,7 @@ impl Sim {
     /// Runs for as long as the page is open.
     async fn run(mut self) {
         let mut last = browser::next_frame().await;
+        let mut described = last;
         loop {
             let now = browser::next_frame().await;
             if self.stage.read().as_ref().is_some_and(Stage::outdated) {
@@ -171,6 +179,15 @@ impl Sim {
             self.app.write().frame((now - last) / 1000.0);
             last = now;
             self.show();
+            // Once a second is enough for a screen reader. By the clock, not by
+            // ticks: the page can change while the simulation is paused.
+            if now - described >= 1000.0 {
+                described = now;
+                let label = describe(&self.app.read());
+                if *self.label.peek() != label {
+                    self.label.set(label);
+                }
+            }
         }
     }
 
@@ -343,23 +360,12 @@ fn Menu(current: &'static str, sim: Sim) -> Element {
 
 #[component]
 fn Picture(sim: Sim) -> Element {
-    let app = sim.app.read();
-    let shape = shape(app.meta().id);
-    // Once a second is enough for a screen reader.
-    let second = use_memo(move || {
-        _ = sim.readouts.read();
-        sim.app.read().tick() / 240
-    });
-    let label = use_memo(move || {
-        _ = second();
-        let app = sim.app.read();
-        format!("{}. {}", app.meta().title, app.hud())
-    });
+    let shape = shape(sim.app.read().meta().id);
     rsx! {
         canvas {
             id: "screen",
             role: "img",
-            "aria-label": label(),
+            "aria-label": (sim.label)(),
             style: "--shape: {shape}",
             onmounted: move |e| sim.start(e.as_web_event().unchecked_into()),
             onresize: move |_| sim.fit(),
@@ -427,6 +433,7 @@ fn SliderField(
     value: f64,
     text: String,
     #[props(default)] keys: &'static [&'static str],
+    shortcuts: Option<&'static str>,
     onslide: EventHandler<f64>,
 ) -> Element {
     rsx! {
@@ -438,7 +445,7 @@ fn SliderField(
                 }
             }
             output { "for": id.clone(), class: "text-[15px] leading-none tabular-nums text-muted-foreground", {text.clone()} }
-            Slider { id: id.clone(), min, max, step, value, text: text.clone(), onslide }
+            Slider { id: id.clone(), min, max, step, value, text: text.clone(), aria_keyshortcuts: shortcuts, onslide }
         }
     }
 }
@@ -456,6 +463,7 @@ fn Speed(sim: Sim) -> Element {
             value: speed,
             text: format!("{speed:.1}×"),
             keys: &["−", "+"],
+            shortcuts: "- +",
             onslide: move |v| sim.set_speed(v),
         }
     }
