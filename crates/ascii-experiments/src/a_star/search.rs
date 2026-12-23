@@ -25,7 +25,7 @@ pub struct Search {
     pull: f64,
     /// One per square; `None` where the search has not been.
     notes: Vec<Option<Note>>,
-    /// Reached but not searched yet.
+    /// Reached, and still to be searched, or searched again.
     waiting: Vec<Square>,
     /// One per square.
     searched: Vec<bool>,
