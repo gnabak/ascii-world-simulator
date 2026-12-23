@@ -1,4 +1,4 @@
-//! The picture: a row of bars. The two being compared or moved are lit up,
+//! The picture: a row of bars. Those being compared or moved are lit up,
 //! and all turn green once they are in order.
 //! In the ramp mode brightness does that: `*` is a bar at rest, `%` one being
 //! compared and `@` one being moved, or in order at the end.

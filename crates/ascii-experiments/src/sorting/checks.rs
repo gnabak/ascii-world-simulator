@@ -17,11 +17,11 @@ pub static CHECKS: &[Check] = &[
     Check { name: "bubble and insertion sort only swap neighbours, and never more than needed", run: neighbours },
     Check { name: "on reversed bars bubble, insertion and quick sort compare every pair", run: every_pair },
     Check { name: "merge and heap sort stay within n log n comparisons from every start order", run: within_n_log_n },
-    Check { name: "nearly sorted bars make insertion sort fast and quick sort slow", run: nearly_sorted },
+    Check { name: "nearly sorted bars make bubble and insertion sort fast and quick sort slow", run: nearly_sorted },
     Check { name: "the start orders are what they say, and the seed changes them", run: start_orders },
     Check { name: "it plays one step a tick, rests on the sorted bars, and plays again", run: over_time },
     Check { name: "another algorithm gets the same bars; every change starts over", run: live_changes },
-    Check { name: "the HUD counts the comparisons and the bars moved so far", run: hud },
+    Check { name: "the HUD counts the comparisons and the writes so far", run: hud },
     Check {
         name: "every bar shows, in its height and colour, in all three render modes, also on a phone",
         run: renders,
@@ -87,7 +87,9 @@ fn by_hand() -> CheckResult {
         let got = steps(sort, &[3, 1, 2]);
         ensure(got == want, || format!("algorithm {sort}: {got:?}, not {want:?}"))?;
     }
-    Ok(())
+    // On bars in order every swap would be of a bar with itself, which is no step.
+    let got = steps(QUICK, &[1, 2, 3]);
+    ensure(got == [Compare(0, 2), Compare(1, 2), Compare(0, 1)], || format!("quick sort in order: {got:?}"))
 }
 
 fn small_lists() -> CheckResult {
@@ -163,8 +165,9 @@ fn within_n_log_n() -> CheckResult {
 
 fn nearly_sorted() -> CheckResult {
     for seed in 0..20 {
-        let [insertion, quick] = [INSERTION, QUICK]
+        let [bubble, insertion, quick] = [BUBBLE, INSERTION, QUICK]
             .map(|sort| [SHUFFLED, NEARLY].map(|order| comparisons(&steps(sort, &start_bars(order, 40, seed)))));
+        ensure(bubble[1] * 2 < bubble[0], || format!("seed {seed}: bubble sort {bubble:?}"))?;
         ensure(insertion[1] * 4 < insertion[0], || format!("seed {seed}: insertion sort {insertion:?}"))?;
         ensure(quick[1] > quick[0] * 3 / 2, || format!("seed {seed}: quick sort {quick:?}"))?;
     }
@@ -194,7 +197,9 @@ fn start_orders() -> CheckResult {
             ensure(order == REVERSED || others > 30, || format!("order {order}: only {others} of 50 seeds differ"))?;
         }
     }
-    Ok(())
+    // A fair shuffle leaves the last of 8 bars in its place one time in 8.
+    let stays = (0..800).filter(|&seed| start_bars(SHUFFLED, 8, seed)[7] == 8).count();
+    ensure((60..=140).contains(&stays), || format!("the last bar stays {stays} times in 800"))
 }
 
 fn over_time() -> CheckResult {
@@ -236,20 +241,20 @@ fn live_changes() -> CheckResult {
 }
 
 fn hud() -> CheckResult {
-    // By hand, from the steps in `by_hand`: a swap moves two bars, a write one.
+    // By hand, from the steps in `by_hand`: a swap is two writes.
     for (sort, want) in [(BUBBLE, [3.0, 4.0]), (MERGE, [3.0, 5.0]), (QUICK, [2.0, 4.0])] {
         let mut w = world(sort, SHUFFLED, 8, 0);
         w.bars = vec![3, 1, 2];
         w.steps = steps(sort, &w.bars);
         let shown = |w: &Sorting| w.metrics().iter().map(|m| (m.name, m.value)).collect::<Vec<_>>();
-        ensure(shown(&w) == [("comparisons", 0.0), ("bars moved", 0.0)], || format!("at the start {:?}", shown(&w)))?;
+        ensure(shown(&w) == [("comparisons", 0.0), ("writes", 0.0)], || format!("at the start {:?}", shown(&w)))?;
         w.step(META.dt);
         ensure(shown(&w)[0].1 == 1.0, || format!("after a comparison {:?}", shown(&w)))?;
         // The rest adds nothing.
         for _ in 0..50 {
             w.step(META.dt);
         }
-        ensure(shown(&w) == [("comparisons", want[0]), ("bars moved", want[1])], || {
+        ensure(shown(&w) == [("comparisons", want[0]), ("writes", want[1])], || {
             format!("algorithm {sort}, at the end: {:?}, not {want:?}", shown(&w))
         })?;
     }
@@ -309,6 +314,10 @@ fn shows(w: &Sorting, cols: usize, rows: usize, m: Mode) -> CheckResult {
         ensure(!lit.is_empty() && (lit.len() as f64 - want).abs() <= 1.0, || {
             format!("{}: {} pixels high, not {want}", what(), lit.len())
         })?;
+        // With three pixels or more to a bar, a dark column parts it from the next.
+        let last = view.to_px((place + 1) as f64 / count * r.x_max, 0.0).0.round() as usize - 1;
+        let parted = (0..height).all(|y| raster.get(last, y) == 0.0);
+        ensure(parted || r.x_max * view.scale_x() / count < 3.0, || format!("{}: no gap after it", what()))?;
         for &y in &lit {
             let shown = raster.color_at(x, y);
             ensure(shown == Some(colour), || format!("{}: {shown:?}, not {colour:?}", what()))?;

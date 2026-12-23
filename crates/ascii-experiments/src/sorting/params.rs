@@ -35,7 +35,7 @@ pub static PARAMS: &[ParamSpec] = &[
 pub static META: ExperimentMeta = ExperimentMeta {
     id: "sorting",
     title: "Sorting",
-    blurb: "Puts bars in order, one comparison or move at a time. Every algorithm gets the same bars, so compare the counts. Then try another start order: some get much faster, quick sort much slower.",
+    blurb: "Puts bars in order, one comparison or move at a time. Every algorithm gets the same bars, so compare the counts. Then try nearly sorted bars: bubble and insertion sort get much faster, quick sort much slower.",
     params: PARAMS,
     dt: 1.0 / 60.0,
     world: WorldRect { x_min: 0.0, x_max: 3.0, y_min: 0.0, y_max: 2.0 },

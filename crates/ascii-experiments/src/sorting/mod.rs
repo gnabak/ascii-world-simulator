@@ -106,17 +106,18 @@ impl Experiment for Sorting {
     }
 
     fn metrics(&self) -> Vec<Metric> {
-        let (mut comparisons, mut moved) = (0, 0);
+        let (mut comparisons, mut writes) = (0, 0);
+        // A write puts a bar in a place. Merge sort often writes one back where it was.
         for step in self.played() {
             match step {
                 Step::Compare(..) => comparisons += 1,
-                Step::Swap(..) => moved += 2,
-                Step::Write(..) => moved += 1,
+                Step::Swap(..) => writes += 2,
+                Step::Write(..) => writes += 1,
             }
         }
         vec![
             Metric { name: "comparisons", value: f64::from(comparisons), unit: "" },
-            Metric { name: "bars moved", value: f64::from(moved), unit: "" },
+            Metric { name: "writes", value: f64::from(writes), unit: "" },
         ]
     }
 
