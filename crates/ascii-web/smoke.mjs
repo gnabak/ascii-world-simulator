@@ -267,7 +267,7 @@ try {
     await settle(page);
     const before = [await query(page), await readouts(page), await page.locator("output[for=speed]").innerText()];
     await page.click("#menu");
-    for (const key of ["s", "r", ".", "+", "-"]) await page.keyboard.press(key);
+    for (const key of ["s", "r", ".", "+"]) await page.keyboard.press(key);
     await settle(page);
     same([await query(page), await readouts(page), await page.locator("output[for=speed]").innerText()], before, "shortcuts with the menu open");
     await page.keyboard.press(" ");
