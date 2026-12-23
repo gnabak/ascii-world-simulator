@@ -4,15 +4,26 @@
 //! body is pulled by every body that has mass (the belt's asteroids have
 //! none), stepped with the leapfrog scheme, which keeps orbits from slowly
 //! winding in or out. Bodies that touch merge.
+//!
+//! Where to read what:
+//! * `mod.rs` (here): the bodies, gravity, mergers, and one step of time;
+//! * `scenes.rs`: the bodies each scene starts with;
+//! * `params.rs`: the scenes and sliders;
+//! * `draw.rs`: the picture;
+//! * `checks.rs`: what must be true of it all.
 
 pub mod checks;
+mod draw;
+mod params;
+mod scenes;
 
 use ascii_contracts::{ensures, requires};
 use ascii_core::math::{cos, sin, sqrt};
-use ascii_core::{
-    Experiment, ExperimentMeta, Metric, ParamError, ParamKind, ParamSpec, ParamValue, ParamValues, Pcg32, WorldRect,
-};
+use ascii_core::{Experiment, ExperimentMeta, Metric, ParamError, ParamValue, ParamValues};
 use ascii_render::{Raster, Rgb, View};
+pub use draw::{ASTEROID, COLOURS, STAR};
+pub use params::{META, PARAMS};
+pub use scenes::{ASTEROIDS, BELT, BINARY, FIGURE_EIGHT, ORBITS, PLANETS};
 use std::collections::VecDeque;
 use std::f64::consts::TAU;
 
@@ -25,72 +36,6 @@ const MAX_H: f64 = 1.0 / 1920.0;
 
 /// Most points kept in one body's trail.
 const TRAIL: usize = 500;
-
-/// Asteroids in the belt.
-pub const ASTEROIDS: usize = 300;
-
-/// Scenes, by the `scene` parameter.
-pub const PLANETS: usize = 0;
-pub const FIGURE_EIGHT: usize = 1;
-pub const BINARY: usize = 2;
-pub const BELT: usize = 3;
-
-pub static PARAMS: &[ParamSpec] = &[
-    ParamSpec {
-        key: "scene",
-        label: "Scene",
-        unit: "",
-        kind: ParamKind::Choice { options: &["planets", "figure-eight", "two-suns", "belt"], default: PLANETS },
-    },
-    ParamSpec {
-        key: "timescale",
-        label: "Time scale",
-        unit: "years/s",
-        kind: ParamKind::Float { min: 0.05, max: 2.0, step: 0.05, default: 0.5 },
-    },
-    ParamSpec {
-        key: "mass",
-        label: "Planet mass",
-        unit: "x",
-        kind: ParamKind::Float { min: 0.0, max: 100.0, step: 1.0, default: 1.0 },
-    },
-    ParamSpec {
-        key: "trail",
-        label: "Trail",
-        unit: "years",
-        kind: ParamKind::Float { min: 0.0, max: 12.0, step: 0.5, default: 4.0 },
-    },
-];
-
-/// Half the height of the view is 1; each scene is scaled to fit it.
-pub static META: ExperimentMeta = ExperimentMeta {
-    id: "orbits",
-    title: "Planets",
-    blurb: "Gravity and nothing else: calm orbits, until you make the planets heavy.",
-    params: PARAMS,
-    dt: 1.0 / 240.0,
-    world: WorldRect { x_min: -1.6, x_max: 1.6, y_min: -1.0, y_max: 1.0 },
-};
-
-pub const STAR: Rgb = Rgb::new(255, 225, 120);
-pub const COLOURS: [Rgb; 5] = [
-    Rgb::new(200, 170, 150),
-    Rgb::new(110, 190, 255),
-    Rgb::new(240, 120, 90),
-    Rgb::new(230, 180, 120),
-    Rgb::new(130, 220, 200),
-];
-pub const ASTEROID: Rgb = Rgb::new(150, 150, 160);
-
-/// Orbits of the `planets` scene: semi-major axis (AU), eccentricity,
-/// direction of the closest point (rad), mass (suns).
-pub const ORBITS: [(f64, f64, f64, f64); 5] = [
-    (0.8, 0.10, 0.5, 2e-6),
-    (1.4, 0.05, 2.5, 3e-6),
-    (2.0, 0.12, 4.4, 1e-6),
-    (3.4, 0.05, 1.2, 1e-3),
-    (5.0, 0.08, 3.6, 3e-4),
-];
 
 /// What a body is, which sets its size and colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,16 +122,6 @@ impl Orbits {
         self.merged
     }
 
-    /// Half the height of the view (AU).
-    pub fn view_radius(&self) -> f64 {
-        match self.params.choice("scene") {
-            FIGURE_EIGHT => 0.75,
-            BINARY => 4.6,
-            BELT => 4.0,
-            _ => 6.0,
-        }
-    }
-
     /// The view follows the suns' centre of mass, not that of all bodies: that
     /// one moves off with any planet thrown out for good.
     #[ensures(|c: &[f64; 2]| c.iter().all(|v| v.is_finite()))]
@@ -194,66 +129,6 @@ impl Orbits {
         let suns = || self.bodies.iter().filter(|b| b.kind == Kind::Star);
         let m: f64 = suns().map(|b| b.m).sum();
         [0, 1].map(|k| suns().map(|b| b.m * b.p[k]).sum::<f64>() / m)
-    }
-
-    /// Where a body is drawn: x and y from the middle of the view, whose
-    /// height is 2.
-    pub fn on_screen(&self, b: &Body) -> [f64; 2] {
-        self.seen_from(self.camera(), b)
-    }
-
-    fn seen_from(&self, camera: [f64; 2], b: &Body) -> [f64; 2] {
-        [0, 1].map(|k| (b.p[k] - camera[k]) / self.view_radius())
-    }
-
-    fn scene(params: &ParamValues, seed: u64) -> Vec<Body> {
-        let planet = |i: usize, m: f64, around: f64, orbit: (f64, f64, f64)| {
-            Body::orbiting(Kind::Planet, m, around, orbit, COLOURS[i])
-        };
-        let sun = |m: f64, p: [f64; 2], v: [f64; 2]| Body::new(Kind::Star, m, p, v, STAR);
-        match params.choice("scene") {
-            // Three equal stars chase each other along one figure eight (found
-            // by Moore in 1993; start values computed by Simó, from Chenciner
-            // and Montgomery, 2000, in units where G = 1, hence the 2π).
-            FIGURE_EIGHT => {
-                let (p, v) = ([-0.97000436, 0.24308753], [TAU * 0.4662036850, TAU * 0.4323657300]);
-                let mut b =
-                    vec![sun(1.0, p, v), sun(1.0, [-p[0], -p[1]], v), sun(1.0, [0.0, 0.0], [-2.0 * v[0], -2.0 * v[1]])];
-                for (b, c) in b.iter_mut().zip([STAR, COLOURS[1], COLOURS[2]]) {
-                    b.color = c;
-                }
-                b
-            }
-            // Suns of 1 and 0.6 a unit apart, and planets round both.
-            BINARY => {
-                let (m1, m2) = (1.0, 0.6);
-                let (m, w) = (m1 + m2, TAU * sqrt(m1 + m2));
-                let (r1, r2) = (m2 / m, m1 / m);
-                let mut b = vec![
-                    sun(m1, [-r1, 0.0], [0.0, -r1 * w]),
-                    sun(m2, [r2, 0.0], [0.0, r2 * w]),
-                    planet(1, 3e-6, m, (2.8, 0.0, 1.0)),
-                    planet(4, 3e-4, m, (4.1, 0.0, 4.0)),
-                ];
-                b[1].color = COLOURS[2];
-                b
-            }
-            // Asteroids between the sun and a giant planet.
-            BELT => {
-                let mut rng = Pcg32::new(seed);
-                let mut b = vec![sun(1.0, [0.0; 2], [0.0; 2]), planet(3, 1e-3, 1.0, (3.6, 0.0, 0.0))];
-                b.extend((0..ASTEROIDS).map(|_| {
-                    let orbit = (rng.range(1.2, 2.9), rng.range(0.0, 0.08), rng.range(0.0, TAU));
-                    Body::orbiting(Kind::Asteroid, 0.0, 1.0, orbit, ASTEROID)
-                }));
-                b
-            }
-            _ => {
-                let mut b = vec![sun(1.0, [0.0; 2], [0.0; 2])];
-                b.extend(ORBITS.iter().enumerate().map(|(i, o)| planet(i, o.3, 1.0, (o.0, o.1, o.2))));
-                b
-            }
-        }
     }
 
     /// Kinetic and potential energy of the bodies that have mass.
@@ -379,7 +254,7 @@ impl Experiment for Orbits {
 
     fn reset(&mut self, params: &ParamValues, seed: u64) {
         self.params = params.clone();
-        self.bodies = Orbits::scene(params, seed);
+        self.bodies = scenes::bodies(params, seed);
         self.seed = seed;
         self.t = 0.0;
         self.merged = 0;
@@ -419,43 +294,7 @@ impl Experiment for Orbits {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        let (size, camera) = (1.0 / self.view_radius(), self.camera());
-        let at = |b: &Body| self.seen_from(camera, b);
-        let px = |p: [f64; 2]| view.to_px(p[0], p[1]);
-        // Bodies thrown out can be anywhere: skip what is far outside.
-        let near = |p: [f64; 2]| p.iter().all(|c| c.abs() < 4.0);
-        for b in self.bodies.iter().filter(|b| b.kind == Kind::Asteroid && near(at(b))) {
-            let (x, y) = px(at(b));
-            raster.plot(x, y, 0.6, Some(b.color));
-        }
-        for b in &self.bodies {
-            let points = b.trail.iter().map(|q| q.1.map(|c| c * size)).chain([at(b)]);
-            let n = b.trail.len().max(1) as f64;
-            for (i, (p, q)) in points.clone().zip(points.skip(1)).enumerate() {
-                if near(p) && near(q) {
-                    let age = (i + 1) as f64 / n;
-                    let (p, q) = (px(p), px(q));
-                    raster.stroke(p.0, p.1, q.0, q.1, (0.55 + 0.2 * age) as f32, Some(fade(b.color, 0.25 + 0.5 * age)));
-                }
-            }
-        }
-        for b in self.bodies.iter().filter(|b| b.kind != Kind::Asteroid && near(at(b))) {
-            let r = match b.kind {
-                Kind::Star => 0.045,
-                _ if b.base > 1e-4 => 0.028,
-                _ => 0.018,
-            };
-            let (x, y) = px(at(b));
-            raster.ellipse(
-                x,
-                y,
-                (r * view.scale_x()).max(0.75),
-                (r * view.scale_y()).max(0.75),
-                1.0,
-                0.8,
-                Some(b.color),
-            );
-        }
+        draw::draw(self, raster, view);
     }
 
     fn metrics(&self) -> Vec<Metric> {
@@ -483,8 +322,4 @@ impl Experiment for Orbits {
                     && b.trail.len() <= TRAIL
             })
     }
-}
-
-fn fade(c: Rgb, k: f64) -> Rgb {
-    Rgb::new((c.r as f64 * k) as u8, (c.g as f64 * k) as u8, (c.b as f64 * k) as u8)
 }

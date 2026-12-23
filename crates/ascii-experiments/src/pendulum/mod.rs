@@ -11,16 +11,25 @@
 //! integrators, `method` on the left and `versus` on the right, without
 //! ghosts. The HUD then shows each side's energy drift, and `gap` is the angle
 //! gap between the two sides.
+//!
+//! Where to read what:
+//! * `mod.rs` (here): the runs, the ghosts, and one step of time;
+//! * `physics.rs`: the equations of motion and the integrators;
+//! * `params.rs`: the sliders and choices;
+//! * `draw.rs`: the picture;
+//! * `checks.rs`: what must be true of it all.
 
 pub mod checks;
+mod draw;
+mod params;
 pub mod physics;
 
 use ascii_contracts::{ensures, requires};
 use ascii_core::math::cos;
-use ascii_core::{
-    Experiment, ExperimentMeta, Metric, ParamError, ParamKind, ParamSpec, ParamValue, ParamValues, WorldRect,
-};
-use ascii_render::{Raster, Rgb, View};
+use ascii_core::{Experiment, ExperimentMeta, Metric, ParamError, ParamValue, ParamValues};
+use ascii_render::{Raster, View};
+pub use draw::{BOB1, BOB2, GHOSTS, ROD, trail_color};
+pub use params::{META, PARAMS};
 use physics::{Integrator, State, System};
 use std::collections::VecDeque;
 
@@ -55,115 +64,6 @@ pub const MAX_SUBSTEPS: usize = 8;
 /// its value at the defaults (0.018456), so the defaults take exactly one
 /// substep.
 pub const PROXY_REF: f64 = 0.0185;
-
-/// Slider ranges. Their stiff corners (light upper bob under a heavy lower
-/// one, short rods, strong gravity) are too fast for one 1/240 s step even
-/// with RK4, so [`Pendulum::substeps`] splits each tick there. Damping is
-/// capped so the symplectic schemes' explicit damping kick stays dissipative:
-/// dt·d·λmax(M⁻¹) ≤ 0.05 over these ranges (the limit is 2).
-pub static PARAMS: &[ParamSpec] = &[
-    ParamSpec {
-        key: "m1",
-        label: "Upper mass",
-        unit: "kg",
-        kind: ParamKind::Float { min: 0.5, max: 3.0, step: 0.1, default: 1.0 },
-    },
-    ParamSpec {
-        key: "m2",
-        label: "Lower mass",
-        unit: "kg",
-        kind: ParamKind::Float { min: 0.5, max: 3.0, step: 0.1, default: 1.0 },
-    },
-    ParamSpec {
-        key: "l1",
-        label: "Upper rod",
-        unit: "m",
-        kind: ParamKind::Float { min: 0.5, max: 2.0, step: 0.05, default: 1.0 },
-    },
-    ParamSpec {
-        key: "l2",
-        label: "Lower rod",
-        unit: "m",
-        kind: ParamKind::Float { min: 0.5, max: 2.0, step: 0.05, default: 1.0 },
-    },
-    ParamSpec {
-        key: "g",
-        label: "Gravity",
-        unit: "m/s²",
-        kind: ParamKind::Float { min: 0.0, max: 20.0, step: 0.01, default: 9.81 },
-    },
-    ParamSpec {
-        key: "d",
-        label: "Damping",
-        unit: "N·m·s",
-        kind: ParamKind::Float { min: 0.0, max: 0.5, step: 0.01, default: 0.0 },
-    },
-    ParamSpec {
-        key: "a1",
-        label: "Start angle 1",
-        unit: "°",
-        kind: ParamKind::Float { min: -180.0, max: 180.0, step: 1.0, default: 120.0 },
-    },
-    ParamSpec {
-        key: "a2",
-        label: "Start angle 2",
-        unit: "°",
-        kind: ParamKind::Float { min: -180.0, max: 180.0, step: 1.0, default: 120.0 },
-    },
-    ParamSpec {
-        key: "method",
-        label: "Integrator",
-        unit: "",
-        kind: ParamKind::Choice { options: &["rk4", "verlet", "symplectic-euler", "euler"], default: 0 },
-    },
-    ParamSpec {
-        key: "ghosts",
-        label: "Ghosts",
-        unit: "",
-        kind: ParamKind::Int { min: 0, max: MAX_GHOSTS as i64, default: 2 },
-    },
-    ParamSpec {
-        key: "nudge",
-        label: "Ghost offset",
-        unit: "rad",
-        kind: ParamKind::Choice { options: &["1e-12", "1e-9", "1e-6", "1e-3"], default: 1 },
-    },
-    ParamSpec {
-        key: "versus",
-        label: "Compare with",
-        unit: "",
-        kind: ParamKind::Choice { options: &["off", "rk4", "verlet", "symplectic-euler", "euler"], default: 0 },
-    },
-];
-
-/// Drawn in units of the total rod length, pivot at the origin.
-pub static META: ExperimentMeta = ExperimentMeta {
-    id: "pendulum",
-    title: "Double pendulum",
-    blurb: "Two rods, one hinge, chaos: ghost copies nudged by a billionth of a radian drift away.",
-    params: PARAMS,
-    dt: 1.0 / 240.0,
-    world: WorldRect { x_min: -1.15, x_max: 1.15, y_min: -1.15, y_max: 1.15 },
-};
-
-/// Rods and pivot of the main run.
-pub const ROD: Rgb = Rgb::new(200, 205, 214);
-/// Upper bob of the main run.
-pub const BOB1: Rgb = Rgb::new(120, 220, 170);
-/// Lower bob of the main run: yellow, so it stands out on the muted
-/// trail it draws.
-pub const BOB2: Rgb = Rgb::new(255, 225, 90);
-/// Line between the two halves in comparison mode.
-const DIVIDER: Rgb = Rgb::new(42, 47, 54);
-/// Ghost colours, in order.
-pub const GHOSTS: [Rgb; 4] =
-    [Rgb::new(110, 140, 200), Rgb::new(170, 120, 190), Rgb::new(110, 160, 160), Rgb::new(160, 150, 110)];
-
-/// Trail colour at age `age` (0 oldest, 1 newest): a muted clay that fades to
-/// a dim warm grey, so the trail stays behind the rods and bobs.
-pub fn trail_color(age: f32) -> Rgb {
-    Rgb::new((52.0 + 113.0 * age) as u8, (46.0 + 49.0 * age) as u8, (45.0 + 27.0 * age) as u8)
-}
 
 /// One pendulum: its state, and whether it blew up (then it stays frozen).
 #[derive(Clone, Copy, Debug)]
@@ -302,13 +202,6 @@ impl Pendulum {
         self.runs[1..].iter().map(|r| wrap(r.s.theta1, m.theta1).max(wrap(r.s.theta2, m.theta2))).fold(0.0, f64::max)
     }
 
-    /// Both bobs in world units (fractions of the total rod length).
-    pub fn bob_positions(&self, s: &State) -> ((f64, f64), (f64, f64)) {
-        let k = 1.0 / (self.sys.l1 + self.sys.l2);
-        let ((x1, y1), (x2, y2)) = self.sys.positions(s);
-        ((x1 * k, y1 * k), (x2 * k, y2 * k))
-    }
-
     /// Integration substeps per 1/240 s tick: 1 at the default constants (so
     /// the spec's acceptance numbers are measured at exactly dt = 1/240 s),
     /// more where the system is stiffer. The stiffness proxy is
@@ -341,45 +234,6 @@ impl Pendulum {
         let b = sys.m2 * sys.l2 * sys.l2;
         let c = sys.m2 * sys.l1 * sys.l2 * cos(theta1 - theta2);
         [a * w[0] + c * w[1], c * w[0] + b * w[1]]
-    }
-
-    fn draw_bob(&self, raster: &mut Raster, view: &View, at: (f64, f64), mass: f64, value: f32, c: Rgb) {
-        let r = 0.035 * mass.sqrt();
-        raster.ellipse(at.0, at.1, r * view.scale_x(), r * view.scale_y(), value, 0.6, Some(c));
-    }
-
-    /// A ghost: dimmer than the main run, and drawn underneath it.
-    fn draw_ghost(&self, raster: &mut Raster, view: &View, s: &State, c: Rgb) {
-        let (b1, b2) = self.bob_positions(s);
-        let (pivot, b1, b2) = (view.to_px(0.0, 0.0), view.to_px(b1.0, b1.1), view.to_px(b2.0, b2.1));
-        raster.stroke(pivot.0, pivot.1, b1.0, b1.1, 0.6, Some(c));
-        raster.stroke(b1.0, b1.1, b2.0, b2.1, 0.6, Some(c));
-        self.draw_bob(raster, view, b2, self.sys.m2, 0.7, c);
-    }
-
-    /// One pendulum with its trail, `shift` pixels to the right of where
-    /// `view` puts it.
-    fn draw_run(&self, raster: &mut Raster, view: &View, shift: f64, s: &State, trail: &VecDeque<(f64, f64)>) {
-        let k = 1.0 / (self.sys.l1 + self.sys.l2);
-        let px = |(x, y): (f64, f64)| {
-            let (px, py) = view.to_px(x, y);
-            (px + shift, py)
-        };
-        // Newer is brighter (colour), all above the 0.5 threshold so braille
-        // and half-block modes show it too.
-        let n = trail.len();
-        for (i, (a, b)) in trail.iter().zip(trail.iter().skip(1)).enumerate() {
-            let age = (i + 1) as f32 / n.max(1) as f32;
-            let (a, b) = (px((a.0 * k, a.1 * k)), px((b.0 * k, b.1 * k)));
-            raster.stroke(a.0, a.1, b.0, b.1, 0.55 + 0.35 * age, Some(trail_color(age)));
-        }
-        let (b1, b2) = self.bob_positions(s);
-        let (pivot, b1, b2) = (px((0.0, 0.0)), px(b1), px(b2));
-        raster.line(pivot.0, pivot.1, b1.0, b1.1, 1.0, Some(ROD));
-        raster.line(b1.0, b1.1, b2.0, b2.1, 1.0, Some(ROD));
-        self.draw_bob(raster, view, b1, self.sys.m1, 1.0, BOB1);
-        self.draw_bob(raster, view, b2, self.sys.m2, 1.0, BOB2);
-        raster.ellipse(pivot.0, pivot.1, 0.015 * view.scale_x(), 0.015 * view.scale_y(), 1.0, 1.0, Some(ROD));
     }
 }
 
@@ -479,25 +333,7 @@ impl Experiment for Pendulum {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        if self.versus.is_none() {
-            for (i, r) in self.runs[1..].iter().enumerate() {
-                self.draw_ghost(raster, view, &r.s, GHOSTS[i % GHOSTS.len()]);
-            }
-            self.draw_run(raster, view, 0.0, &self.main(), &self.trail);
-            return;
-        }
-        // Each side gets the whole world rectangle, fitted into its half.
-        let (w, h) = (raster.width(), raster.height());
-        let half = (w / 2).max(1);
-        let world = META.world;
-        let aspect = view.scale_y() / view.scale_x();
-        let side = View::fit(world.x_min, world.x_max, world.y_min, world.y_max, half, h, aspect);
-        let right = (w - half) as f64;
-        for y in 0..h {
-            raster.plot(right, y as f64 + 0.5, 0.6, Some(DIVIDER));
-        }
-        self.draw_run(raster, &side, 0.0, &self.runs[0].s, &self.trail);
-        self.draw_run(raster, &side, right, &self.runs[1].s, &self.right_trail);
+        draw::draw(self, raster, view);
     }
 
     fn metrics(&self) -> Vec<Metric> {
