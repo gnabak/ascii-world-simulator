@@ -6,16 +6,26 @@
 //! curve turns slowly about the vertical (z) axis and leaves a fading trail
 //! coloured by height or by speed. The start depends only on the parameters
 //! (the seed is not used).
+//!
+//! Where to read what:
+//! * `mod.rs` (here): the equations, the runs, one step of time, and where a
+//!   point lands on the screen;
+//! * `params.rs`: the sliders and choices;
+//! * `draw.rs`: the picture;
+//! * `checks.rs`: what must be true of it all.
 
 pub mod checks;
+mod draw;
+mod params;
 
 use ascii_contracts::ensures;
 use ascii_core::integrate::rk4;
 use ascii_core::math::{cos, log10, sin};
-use ascii_core::{
-    Experiment, ExperimentMeta, Metric, ParamError, ParamKind, ParamSpec, ParamValue, ParamValues, WorldRect,
-};
-use ascii_render::{Raster, Rgb, View};
+use ascii_core::{Experiment, ExperimentMeta, Metric, ParamError, ParamValue, ParamValues};
+use ascii_render::{Raster, View};
+pub(crate) use draw::GHOSTS;
+pub use draw::HEAD;
+pub use params::{META, PARAMS};
 use std::collections::VecDeque;
 
 /// Most ghost copies.
@@ -46,92 +56,6 @@ const CAMERA: f64 = 100.0;
 
 /// Ghost offsets (along x) for the `nudge` parameter.
 const NUDGES: [f64; 5] = [1e-12, 1e-10, 1e-8, 1e-6, 1e-4];
-
-pub static PARAMS: &[ParamSpec] = &[
-    ParamSpec {
-        key: "sigma",
-        label: "σ",
-        unit: "",
-        kind: ParamKind::Float { min: 1.0, max: 20.0, step: 0.1, default: 10.0 },
-    },
-    ParamSpec {
-        key: "rho",
-        label: "ρ",
-        unit: "",
-        kind: ParamKind::Float { min: 0.5, max: 50.0, step: 0.1, default: 28.0 },
-    },
-    ParamSpec {
-        key: "beta",
-        label: "β",
-        unit: "",
-        kind: ParamKind::Float { min: 0.5, max: 5.0, step: 0.01, default: 8.0 / 3.0 },
-    },
-    ParamSpec {
-        key: "timescale",
-        label: "Time scale",
-        unit: "units/s",
-        kind: ParamKind::Float { min: 0.1, max: 2.0, step: 0.05, default: 1.0 },
-    },
-    ParamSpec {
-        key: "rot",
-        label: "Rotation",
-        unit: "rad/s",
-        kind: ParamKind::Float { min: 0.0, max: 1.0, step: 0.01, default: 0.15 },
-    },
-    ParamSpec {
-        key: "proj",
-        label: "Projection",
-        unit: "",
-        kind: ParamKind::Choice { options: &["ortho", "perspective"], default: 0 },
-    },
-    ParamSpec {
-        key: "color",
-        label: "Colour by",
-        unit: "",
-        kind: ParamKind::Choice { options: &["z", "speed"], default: 0 },
-    },
-    ParamSpec {
-        key: "trail",
-        label: "Trail",
-        unit: "units",
-        kind: ParamKind::Float { min: 1.0, max: 20.0, step: 0.5, default: 8.0 },
-    },
-    ParamSpec {
-        key: "ghosts",
-        label: "Ghosts",
-        unit: "",
-        kind: ParamKind::Int { min: 0, max: MAX_GHOSTS as i64, default: 2 },
-    },
-    ParamSpec {
-        key: "nudge",
-        label: "Ghost offset",
-        unit: "",
-        kind: ParamKind::Choice { options: &["1e-12", "1e-10", "1e-8", "1e-6", "1e-4"], default: 2 },
-    },
-];
-
-/// Drawn with z − 25 vertical and the rotated x/y horizontal.
-///
-/// The width leaves room for the attractor at any view angle in both
-/// projections. The largest values found in parameter sweeps (the motion is
-/// chaotic, so these are not bounds): |u| about 35.7 orthographic and 38.3
-/// in perspective, v from about −26.2 to 30.4. So a rare perspective peak
-/// can pass the top edge by about 0.4 for a moment. Lowering σ, ρ or β
-/// mid-run can also leave the point or the old trail outside until it
-/// settles.
-pub static META: ExperimentMeta = ExperimentMeta {
-    id: "lorenz",
-    title: "Lorenz attractor",
-    blurb: "Three equations, two wings: ghosts a hundred-millionth apart end up on opposite sides.",
-    params: PARAMS,
-    dt: 1.0 / 240.0,
-    world: WorldRect { x_min: -40.0, x_max: 40.0, y_min: -30.0, y_max: 30.0 },
-};
-
-/// Colour of the main run's dot.
-pub const HEAD: Rgb = Rgb::new(240, 240, 240);
-pub(crate) const GHOSTS: [Rgb; 4] =
-    [Rgb::new(110, 170, 255), Rgb::new(230, 120, 200), Rgb::new(120, 220, 170), Rgb::new(240, 220, 110)];
 
 #[derive(Clone, Copy, Debug)]
 struct Run {
@@ -268,14 +192,6 @@ impl Lorenz {
         }
     }
 
-    /// Trail colour at age `age` (0 oldest, 1 newest).
-    fn color(&self, q: &Point, age: f64) -> Rgb {
-        let x = if self.params.choice("color") == 1 { q.speed / 150.0 } else { q.p[2] / 50.0 }.clamp(0.0, 1.0);
-        let fade = 0.35 + 0.65 * age;
-        let (r, g, b) = (60.0 + 195.0 * x, 120.0 + 60.0 * x, 255.0 - 175.0 * x);
-        Rgb::new((r * fade) as u8, (g * fade) as u8, (b * fade) as u8)
-    }
-
     fn read(&mut self, params: &ParamValues) {
         self.params = params.clone();
         self.sigma = params.float("sigma");
@@ -340,28 +256,7 @@ impl Experiment for Lorenz {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        let px = |p: [f64; 3]| {
-            let (u, v) = self.project(p);
-            view.to_px(u, v)
-        };
-        // Trail: all above the 0.5 threshold so braille and half-block show
-        // it; age shows in the colour.
-        let n = self.trail.len().max(1) as f64;
-        for (i, (a, b)) in self.trail.iter().zip(self.trail.iter().skip(1)).enumerate() {
-            let age = (i + 1) as f64 / n;
-            let (pa, pb) = (px(a.p), px(b.p));
-            raster.stroke(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(self.color(b, age)));
-        }
-        // At least 0.75 px across each way, so a dot always lights its own
-        // pixel even where a cell is several world units tall (ramp mode).
-        let dot = |raster: &mut Raster, p: [f64; 3], r: f64, c: Rgb| {
-            let (x, y) = px(p);
-            raster.ellipse(x, y, (r * view.scale_x()).max(0.75), (r * view.scale_y()).max(0.75), 1.0, 0.8, Some(c));
-        };
-        for (i, r) in self.runs[1..].iter().enumerate() {
-            dot(raster, r.p, 0.6, GHOSTS[i % GHOSTS.len()]);
-        }
-        dot(raster, self.main(), 0.8, HEAD);
+        draw::draw(self, raster, view);
     }
 
     fn metrics(&self) -> Vec<Metric> {
