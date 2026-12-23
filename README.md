@@ -31,6 +31,7 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 | `reaction` | Maths | Reaction-diffusion: coral, dividing dots, mazes, holes and waves |
 | `swarm` | AI | Flocking birds: separation, alignment and cohesion, two flocks, and a hawk |
 | `a-star` | Algorithms | A* finds the shortest way round rocks, a trap or through a maze; a slider turns it into Dijkstra or a greedy rush |
+| `sorting` | Algorithms | Bubble, insertion, merge, quick and heap sort on the same bars, one step at a time |
 
 ## Try it locally
 
