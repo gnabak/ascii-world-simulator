@@ -5,7 +5,7 @@ use ascii_experiments::REGISTRY;
 use ascii_web::app::App;
 use ascii_web::paint::{contrast, dots, layout, lift};
 
-/// The id of every experiment, so that a new one is covered by itself.
+/// The id of every experiment, so that a new one is covered automatically.
 fn experiments() -> impl Iterator<Item = &'static str> {
     REGISTRY.iter().map(|r| r.meta.id)
 }
