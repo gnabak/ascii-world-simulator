@@ -1,6 +1,6 @@
 # ascii-world-simulator
 
-Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in braille or, by choice, solid dots.
+Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in braille or, by choice, solid dots. The page is Rust too: [Dioxus](https://dioxuslabs.com) with components from [Rust/UI](https://rust-ui.com).
 
 **Live:** https://gnabak.github.io/ascii-world-simulator/
 
@@ -38,10 +38,11 @@ cargo run -p ascii-cli -- snapshot ball --tick 600 --mode braille
 cargo run -p ascii-cli -- check
 ```
 
-The website (needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.100`):
+The website (needs Node, `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.100`):
 
 ```sh
 crates/ascii-web/build-site.sh dist
+node crates/ascii-web/smoke.mjs dist  # browser test, uses the installed Chrome
 python3 -m http.server -d dist 8000   # then open http://localhost:8000
 ```
 
@@ -51,10 +52,11 @@ python3 -m http.server -d dist 8000   # then open http://localhost:8000
 - **Tests first.** Behaviour is specified in `crates/*/tests/` and per-experiment acceptance checks before it is implemented.
 - **Model checking.** The fixed-timestep loop is modelled in TLA+ (`spec/tla/Runner.tla`) and checked with TLC; a property test replays the same actions on the real code.
 - **Proofs.** Kani harnesses are written for some render functions; running them in CI waits on a fix to the contract macros.
+- **Browser test.** The built site is opened in Chrome and used with mouse, keyboard and touch.
 - **Golden frames.** Every experiment and render mode has a plain-text reference frame.
 
 See [AGENTS.md](AGENTS.md) for how to work in the repo and [CLAUDE.md](CLAUDE.md) for the review loop every PR goes through.
 
 ## Licence
 
-MIT. The website's fonts, Cascadia Mono and Atkinson Hyperlegible Next, are under the SIL Open Font License 1.1 (`crates/ascii-web/www/fonts/`).
+MIT. The website uses components copied from Rust/UI (MIT), icons from Lucide (ISC) and the Inter font (SIL Open Font License 1.1); their licences are in `crates/ascii-web/www/`.

@@ -5,64 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ascii-world-simulator</title>
   <meta name="description" content="Physics and maths experiments rendered as ASCII, written in Rust and compiled to WebAssembly.">
-  <meta name="theme-color" content="#0d0f12">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d0f12'/%3E%3Cg fill='%23ffc629'%3E%3Ccircle cx='5.5' cy='3' r='1.7'/%3E%3Ccircle cx='10.5' cy='8' r='1.7'/%3E%3Ccircle cx='5.5' cy='8' r='1.7'/%3E%3Ccircle cx='10.5' cy='13' r='1.7'/%3E%3C/g%3E%3C/svg%3E">
-  <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/cascadia-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230a0a0a'/%3E%3Cg fill='%23fafafa'%3E%3Ccircle cx='5.5' cy='3' r='1.7'/%3E%3Ccircle cx='10.5' cy='8' r='1.7'/%3E%3Ccircle cx='5.5' cy='8' r='1.7'/%3E%3Ccircle cx='10.5' cy='13' r='1.7'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="pkg/ascii_web.js">
+  <link rel="preload" href="pkg/ascii_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <a class="brand" href="./">ascii-world-simulator</a>
-    <nav id="experiments" aria-label="Experiments"></nav>
-    <a class="source" href="https://github.com/gnabak/ascii-world-simulator">GitHub</a>
-  </header>
-  <main>
-    <section class="intro">
-      <h1 id="title"></h1>
-      <p id="blurb"></p>
-      <p id="error" role="alert" hidden></p>
-      <noscript>This page needs JavaScript and WebAssembly.</noscript>
-    </section>
-    <section class="stage" aria-label="Simulation">
-      <canvas id="screen" role="img" aria-label="Simulation"></canvas>
-      <dl id="hud"></dl>
-      <div class="transport">
-        <button id="pause" class="primary" aria-keyshortcuts="Space">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path class="when-running" d="M3 2h4v12H3zM9 2h4v12H9z"/><path class="when-paused" d="M4 1.5 14 8 4 14.5z"/></svg>
-          <span id="pause-text">Pause</span><kbd aria-hidden="true">space</kbd>
-        </button>
-        <button id="step" aria-keyshortcuts=".">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l8 6-8 6zM11 2h3v12h-3z"/></svg>
-          <span>Step</span><kbd aria-hidden="true">.</kbd>
-        </button>
-        <button id="reset" aria-keyshortcuts="r">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 6 8l8 6zM2 2h3v12H2z"/></svg>
-          <span>Restart</span><kbd aria-hidden="true">R</kbd>
-        </button>
-      </div>
-    </section>
-    <section class="controls" aria-label="Controls">
-      <div class="param">
-        <label for="speed">Playback speed <kbd aria-hidden="true">−</kbd> <kbd aria-hidden="true">+</kbd></label>
-        <output id="speed-out" for="speed">1.0×</output>
-        <input id="speed" type="range" autocomplete="off" min="0.1" max="10" step="0.1" value="1" aria-keyshortcuts="- +">
-      </div>
-      <div class="param">
-        <span id="style-label">Dots</span>
-        <div id="style" role="radiogroup" aria-labelledby="style-label">
-          <label><input type="radio" name="style" autocomplete="off" value="braille"><span>Braille</span></label>
-          <label><input type="radio" name="style" autocomplete="off" value="solid"><span>Solid</span></label>
-        </div>
-      </div>
-      <div id="params"></div>
-      <div class="run">
-        <button id="reseed" aria-keyshortcuts="s">New random start<kbd aria-hidden="true">S</kbd></button>
-        <button id="copy">Copy link</button>
-      </div>
-      <p class="about">Physics and maths, drawn as text. Written in Rust and run in your browser as WebAssembly.</p>
-    </section>
-  </main>
-  <script type="module" src="main.js"></script>
+  <div id="main"></div>
+  <p id="wait">Loading the simulation… <noscript>This page needs JavaScript and WebAssembly.</noscript></p>
+  <script type="module">
+    // The page itself is Rust: src/page.rs.
+    import init from "./pkg/ascii_web.js";
+    const wait = document.getElementById("wait");
+    init().then(() => wait.remove(), (e) => {
+      wait.textContent = `The page failed to start: ${e.message ?? e}`;
+      console.error(e);
+    });
+  </script>
 </body>
 </html>

@@ -1,67 +1,244 @@
-// Smoke test for the built site, run in CI: `node smoke.mjs <dist>`.
-// Loads the real wasm bindings in Node, checks the page scripts parse and only
-// call methods the bindings have, and that index.html has every element and
-// file the page uses.
-import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { join, resolve } from "node:path";
+// Browser test of the built site, run in CI: `node smoke.mjs <dist>`.
+// Opens the real pages in Chrome and uses them with mouse, keyboard and touch.
+// Set CHROME to a browser's path to use another than the installed Chrome.
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
+import { chromium } from "playwright-core";
 
 const dist = resolve(process.argv[2] ?? "dist");
-const fail = (msg) => { console.error(`smoke: ${msg}`); process.exit(1); };
-const check = (cond, msg) => { if (!cond) fail(msg); };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".woff2": "font/woff2" };
+const missing = [];
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://x").pathname;
+  try {
+    const body = await readFile(join(dist, path === "/" ? "index.html" : path));
+    res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(body);
+  } catch {
+    missing.push(path);
+    res.writeHead(404).end();
+  }
+}).listen(0, "127.0.0.1");
+await new Promise((done) => server.once("listening", done));
+const site = `http://127.0.0.1:${server.address().port}/`;
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
 
-const mod = await import(pathToFileURL(join(dist, "pkg/ascii_web.js")).href);
-await mod.default({ module_or_path: readFileSync(join(dist, "pkg/ascii_web_bg.wasm")) });
-const { WebApp } = mod;
+const EXPERIMENTS = ["ball", "pendulum", "lorenz", "waves", "orbits", "reaction"];
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+let checks = 0;
+const check = (ok, what) => { checks++; if (!ok) throw new Error(what); };
+const same = (got, want, what) => check(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 
-const app = new WebApp("?exp=ball&seed=7&mode=ramp");
-check(app.query().startsWith("exp=ball&seed=7&mode=ramp"), `query round trip: ${app.query()}`);
-check(app.resize(60, 20, 0.5) === true, "resize 60x20 refused");
-check(app.resize(60, 20, 150) === false && app.cols() === 60, "out-of-range aspect accepted");
-check(app.resize(0, 20, 0.5) === false, "zero width accepted");
-const n = app.frame(1 / 60);
-check(n > 0 && typeof app.tick() === "bigint" && app.tick() === BigInt(n), `frame ran ${n}, tick ${app.tick()}`);
-const chars = app.chars();
-check(chars.length === 60 * 20 && app.fg().length === chars.length && app.bg().length === chars.length, "array sizes");
-check(chars.some((c) => c !== 32), "blank frame");
-const info = JSON.parse(app.params_json());
-check(info.id === "ball" && info.params.length > 0, "params_json");
-check(JSON.parse(WebApp.experiments_json()).some((e) => e.id === "ball"), "experiments_json");
-// Every experiment draws in the browser build, the pendulum also side by side.
-for (const q of [...JSON.parse(WebApp.experiments_json()).map((e) => `exp=${e.id}`), "exp=pendulum&versus=euler"]) {
-  const a = new WebApp(`?${q}`);
-  a.resize(60, 20, 0.5);
-  for (let i = 0; i < 30; i++) a.frame(1 / 60);
-  check(a.tick() > 0n && a.chars().some((c) => c !== 32), `${q}: blank after 30 frames`);
-  check(!/NaN|inf|diverged/.test(a.hud()), `${q}: HUD ${a.hud()}`);
-  check(q.split("&").every((kv) => a.query().split("&").includes(kv)), `${q} came back as ${a.query()}`);
+// Opens a page and hands it to `test`; any error on the page fails it.
+async function visit(query, options, test) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"], ...options });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  try {
+    await page.goto(site + query);
+    await page.waitForSelector("#hud");
+    await test(page);
+    same(errors, [], "errors on the page");
+  } catch (e) {
+    e.message = `${query || "(no query)"} ${options?.isMobile ? "on a phone" : ""}: ${e.message}`;
+    throw e;
+  }
+  await context.close();
 }
-app.reseed(9n);
-check(app.query().includes("seed=9"), "reseed");
-let threw = false;
-try { new WebApp("?exp=ball&g=1000"); } catch { threw = true; }
-check(threw, "bad query value did not throw");
+// The tests below only queue up; they run four at a time.
+const queue = [];
+const on = (...visitArgs) => queue.push(() => visit(...visitArgs));
+const settle = (page) => page.waitForTimeout(300); // the address follows after 150 ms
+const query = (page) => page.evaluate(() => location.search);
+const readouts = (page) => page.locator("#hud").innerText();
+const tick = async (page) => Number(await page.locator("#hud dd").first().innerText());
+const isPaused = async (page) => (await page.locator("#pause span").innerText()) === "Play";
+const pause = async (page) => { if (!(await isPaused(page))) await page.click("#pause"); };
+// Colours on the canvas: how many pixels are lit, and how many colours there are.
+const pixels = (page) => page.evaluate(() => {
+  const c = document.getElementById("screen");
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  const colours = new Set();
+  let lit = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] + d[i + 1] + d[i + 2] > 40) { lit++; colours.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); }
+  }
+  return { lit, colours: colours.size };
+});
 
-const html = readFileSync(join(dist, "index.html"), "utf8");
-const js = readFileSync(join(dist, "main.js"), "utf8");
+try {
+  // Every experiment runs, draws and has working controls.
+  for (const exp of EXPERIMENTS) {
+    on(`?exp=${exp}`, {}, async (page) => {
+      await page.waitForFunction(() => Number(document.querySelector("#hud dd").textContent) > 60);
+      check((await pixels(page)).lit > 100, "the picture is blank");
+      check(!/NaN|inf|diverged/.test(await readouts(page)), `readouts ${await readouts(page)}`);
+      same(await query(page), `?exp=${exp}&seed=42&mode=braille`, "address");
+      check((await page.title()).startsWith(await page.locator("h1").innerText()), "title");
+      check((await page.locator("#screen").getAttribute("aria-label")).includes("tick "), "canvas label");
+      for (const input of await page.locator("main input, main select").all()) {
+        const id = await input.getAttribute("id");
+        check(id === null || (await page.locator(`label[for="${id}"]`).count()) === 1, `${id} has no label`);
+      }
+      await page.locator("main [id^=p-][type=range]").first().press("ArrowRight");
+      await settle(page);
+      check((await query(page)) !== `?exp=${exp}&seed=42&mode=braille`, "a slider did not change the address");
+    });
+  }
 
-for (const f of ["main.js", "glyphs.js"]) {
-  const r = spawnSync(process.execPath, ["--check", "--input-type=module"], { input: readFileSync(join(dist, f)) });
-  check(r.status === 0, `${f} does not parse as a module:\n${r.stderr}`);
+  // Links: values, old modes, bad values.
+  for (const [asked, got] of [
+    ["?exp=waves&mode=ramp", "?exp=waves&seed=42&mode=braille"],
+    ["?exp=waves&mode=half&wavelength=5&seed=9", "?exp=waves&seed=9&mode=braille&wavelength=5"],
+    ["?exp=waves&mode=solid&scene=rain", "?exp=waves&seed=42&mode=solid&scene=rain"],
+  ]) {
+    on(asked, {}, async (page) => {
+      await settle(page);
+      same(await query(page), got, "address");
+      check((await page.locator("#error").count()) === 0, "an error shows");
+    });
+  }
+  on("?exp=waves&wavelength=5&scene=rain", {}, async (page) => {
+    same(await page.inputValue("#p-wavelength"), "5", "slider");
+    same(await page.inputValue("#p-scene"), "rain", "choice");
+    await page.selectOption("#p-scene", "one-source");
+    await settle(page);
+    check((await query(page)).includes("scene=one-source"), "choice not in the address");
+  });
+  on("?exp=ball&g=1000", {}, async (page) => {
+    await settle(page);
+    check((await page.locator("#error").innerText()).includes("bad value"), "no message");
+    same(await query(page), "?exp=ball&g=1000", "address of a bad link");
+  });
+
+  // Buttons and shortcuts.
+  on("?exp=ball", {}, async (page) => {
+    await pause(page);
+    const t = await tick(page);
+    await page.keyboard.press(".");
+    same(await tick(page), t + 1, "tick after a step");
+    await page.click("#reset");
+    same(await tick(page), 0, "tick after a restart");
+    // Space pauses also right after a click, but presses a button reached by Tab.
+    await page.keyboard.press(" ");
+    check(!(await isPaused(page)), "Space after a click did not play");
+    await page.keyboard.press(" ");
+    await page.keyboard.press("s");
+    await settle(page);
+    const seeded = await query(page);
+    check(!seeded.includes("seed=42&"), "s kept the seed");
+    await page.click("#reseed");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(" ");
+    await settle(page);
+    check(await isPaused(page), "Space on a button reached by Tab paused");
+    check((await query(page)) !== seeded, "Space on a button reached by Tab did not press it");
+    await page.keyboard.press("+");
+    same(await page.locator("output[for=speed]").innerText(), "1.2×", "speed");
+    await page.click("#copy");
+    await page.waitForFunction(() => document.getElementById("copy").textContent === "Copied");
+    same(await page.evaluate(() => navigator.clipboard.readText()), page.url(), "copied link");
+  });
+  on("?exp=ball", { reducedMotion: "reduce" }, async (page) => check(await isPaused(page), "reduced motion plays"));
+
+  // Braille has round dots, whose edges have more shades, and solid whole squares; the menu keeps the choice.
+  on("?exp=ball", {}, async (page) => {
+    await pause(page);
+    const round = await pixels(page);
+    await page.locator("#style label").nth(1).click();
+    const solid = await pixels(page);
+    check(solid.lit >= round.lit && solid.colours < round.colours && solid.colours <= 8, `dots ${JSON.stringify({ round, solid })}`);
+    await page.click("nav a:nth-child(3)");
+    await page.waitForURL("**exp=lorenz*");
+    await page.waitForSelector("#hud");
+    check(await page.locator("#style input[value=solid]").isChecked(), "the menu dropped the style");
+  });
+
+  // Touch: scrolling past a slider changes nothing; drags and taps do.
+  for (const exp of EXPERIMENTS) {
+    on(`?exp=${exp}`, PHONE, async (page) => {
+      const touch = await page.context().newCDPSession(page);
+      const swipe = async (x, y, dx, dy, steps = 10) => {
+        const send = (type, touchPoints) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+        await send("touchStart", [{ x, y }]);
+        for (let i = 1; i <= steps; i++) await send("touchMove", [{ x: x + (dx * i) / steps, y: y + (dy * i) / steps }]);
+        await send("touchEnd", []);
+        await settle(page);
+      };
+      await page.waitForFunction(() => Number(document.querySelector("#hud dd").textContent) > 20);
+      await pause(page);
+      await settle(page);
+      const state = async () => [await query(page), await readouts(page), await page.locator("main output").allInnerTexts(),
+        await page.locator("input[type=range]").evaluateAll((all) => all.map((e) => e.value))];
+      for (const id of await page.locator("input[type=range]").evaluateAll((all) => all.map((e) => e.id))) {
+        const middle = async () => {
+          await page.evaluate((id) => scrollBy(0, document.getElementById(id).getBoundingClientRect().top - 560), id);
+          await page.waitForTimeout(50);
+          const box = await page.locator(`#${id}`).boundingBox();
+          check(box.height >= 44, `${id} is ${box.height} px high`);
+          return box.y + box.height / 2;
+        };
+        for (const dx of [0, 75]) { // straight up, and 30 degrees off
+          const before = await state();
+          const from = await page.evaluate(() => scrollY);
+          await swipe(270, await middle(), dx, -130);
+          same(await state(), before, `${id} after a swipe`);
+          check(dx || from !== (await page.evaluate(() => scrollY)) || id === "speed", `${id}: the page did not scroll`);
+        }
+        const value = () => page.inputValue(`#${id}`);
+        const before = await value();
+        await swipe(100, await middle(), 170, 5);
+        const dragged = await value();
+        await swipe(60, await middle(), 0, 0, 1);
+        check(before !== dragged && dragged !== (await value()), `${id}: a drag or a tap changed nothing`);
+      }
+    });
+  }
+
+  // Every menu link opens by a tap, also one that is only partly in view.
+  for (const from of ["ball", "waves", "reaction"]) {
+    for (const [i, to] of EXPERIMENTS.entries()) {
+      if (from === to) continue;
+      on(`?exp=${from}`, PHONE, async (page) => {
+        const at = await page.evaluate((i) => {
+          const nav = document.querySelector("nav"), link = nav.children[i], n = nav.getBoundingClientRect();
+          let r = link.getBoundingClientRect();
+          if (r.left > n.right - 40) nav.scrollLeft += r.left - n.right + 50;
+          if (r.right < n.left + 40) nav.scrollLeft -= n.left + 50 - r.right;
+          r = link.getBoundingClientRect();
+          return { x: (Math.max(r.left, 0) + Math.min(r.right, n.right)) / 2, y: r.top + r.height / 2 };
+        }, i);
+        await page.touchscreen.tap(at.x, at.y);
+        await page.waitForURL(`**exp=${to}*`, { timeout: 5000 });
+      });
+    }
+  }
+
+  // Layout: nothing sticks out, the buttons are in view, targets are large.
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [667, 375], [844, 390], [820, 1180], [1024, 768], [1280, 800], [1920, 1080]]) {
+    on("?exp=pendulum", { viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 1000 }, async (page) => {
+      const size = `${width}x${height}`;
+      same(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${size} scrolls sideways by`);
+      for (const id of ["pause", "step", "reset"]) {
+        const b = await page.locator(`#${id}`).boundingBox();
+        check(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `${size}: #${id} is out of view`);
+      }
+      const small = await page.locator("a, button, select, input[type=range], #style label").evaluateAll((all) =>
+        all.map((e) => [e.id || e.textContent, e.getBoundingClientRect().height]).filter(([, h]) => h < 44));
+      check(width >= 1000 || small.length === 0, `${size}: small targets ${JSON.stringify(small)}`);
+      check((await page.locator("#screen").boundingBox()).height > 120, `${size}: small picture`);
+    });
+  }
+  await Promise.all([1, 2, 3, 4].map(async () => { while (queue.length) await queue.shift()(); }));
+  same(missing.filter((p) => p !== "/favicon.ico"), [], "missing files");
+  console.log(`smoke ok: ${checks} checks`);
+} catch (e) {
+  console.error(`smoke: ${e.message}`);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  server.close();
 }
-check(/<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="main\.js")[^>]*>/.test(html), 'index.html does not load main.js as type="module"');
-const used = (re) => [...new Set([...js.matchAll(re)].map((m) => m[1]))];
-const methods = used(/\bapp\.([A-Za-z_]\w*)\s*\(/g);
-const statics = used(/\bWebApp\.([A-Za-z_]\w*)/g);
-check(methods.length > 5, `found only ${methods.length} app methods in main.js`);
-for (const m of methods) check(typeof WebApp.prototype[m] === "function", `main.js calls app.${m}(), which the bindings do not have`);
-for (const m of statics) check(typeof WebApp[m] === "function", `main.js uses WebApp.${m}, which the bindings do not have`);
-const ids = [...js.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]);
-check(ids.length > 0, "no element lookups found in main.js");
-for (const id of new Set(ids)) check(html.includes(`id="${id}"`), `index.html has no #${id}`);
-for (const f of ["style.css", "glyphs.js", "fonts/cascadia-mono-latin-400-normal.woff2"]) {
-  check(html.includes(f) || js.includes(f), `${f} not referenced`);
-  readFileSync(join(dist, f));
-}
-console.log(`smoke ok: ${new Set(ids).size} elements, ${methods.length + statics.length} binding methods, frame ${app.cols()}x${app.rows()}`);

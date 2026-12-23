@@ -13,7 +13,7 @@ crates/
   ascii-core/         Experiment trait, Runner, params, integrators, RNG. No IO.
   ascii-experiments/  The experiments, their acceptance checks, golden frames.
   ascii-cli/          Headless runner: frames, metrics, checks as text.
-  ascii-web/          Browser frontend (wasm-bindgen + www/).
+  ascii-web/          The website: Dioxus page, Rust/UI components, canvas.
 spec/tla/             TLA+ models, checked with TLC in CI.
 xtask/                cargo xtask lock | lock-guard | bless | verify
 docs/reviews/         Reviewer + critic report for every PR.
@@ -30,6 +30,7 @@ Dependencies point one way: `ascii-web`, `ascii-cli` → `ascii-experiments` →
 | One frame as text | `cargo run -p ascii-cli -- snapshot ball --tick 600 --mode braille` |
 | Frames + metrics over time | `cargo run -p ascii-cli -- run ball --ticks 2400 --every 240 --format jsonl` |
 | Acceptance checks | `cargo run -p ascii-cli -- check` |
+| Website, then its browser test | `crates/ascii-web/build-site.sh dist && node crates/ascii-web/smoke.mjs dist` |
 | Regenerate golden frames | `cargo xtask bless`, then add a `Golden: <why>` line to the commit message |
 | TLA+ model | `java -cp tla2tools.jar tlc2.TLC -config spec/tla/Runner.cfg spec/tla/Runner.tla` |
 | Kani proofs | `cargo kani -p ascii-render -Z function-contracts` |

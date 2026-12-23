@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "description": "Tools for building and testing the website; nothing here ships.",
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "playwright-core": "1.63.0",
+    "tailwindcss": "4.3.5"
+  }
+}

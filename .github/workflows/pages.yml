@@ -62,7 +62,7 @@ jobs:
             sleep 10
           done
           [ "$(curl -sSf "${URL}version.txt")" = "$GITHUB_SHA" ] || { echo "::error::live site is not this commit"; exit 1; }
-          curl -sSf --retry 3 "$URL" | grep -q '<canvas id="screen"'
+          curl -sSf --retry 3 "$URL" | grep -q 'pkg/ascii_web.js'
           curl -sSf --retry 3 -o /dev/null -w '%{http_code} %{content_type}\n' "${URL}pkg/ascii_web_bg.wasm" | tee wasm.txt
           grep -q '^200 application/wasm' wasm.txt
           echo "live at $URL"

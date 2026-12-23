@@ -1,6 +1,6 @@
 [package]
 name = "ascii-web"
-description = "Browser frontend: the core compiled to WebAssembly, drawn on a canvas."
+description = "The website: a Dioxus page with Rust/UI components around a canvas."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,7 +15,38 @@ ascii-contracts.workspace = true
 ascii-core.workspace = true
 ascii-experiments.workspace = true
 ascii-render.workspace = true
+# Without the default features: they add devtools, desktop, assets and more.
+dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks"] }
+dioxus-web = { version = "=0.7.10", default-features = false, features = ["mounted"] }
+js-sys = "0.3"
+tw_merge = "=0.1.22" # Rust/UI's own: a class given by the page wins over the component's
 wasm-bindgen = "=0.2.100"
+wasm-bindgen-futures = "0.4"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "CanvasPattern",
+    "CanvasRenderingContext2d",
+    "Clipboard",
+    "Document",
+    "DomRect",
+    "Element",
+    "Event",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "History",
+    "ImageData",
+    "KeyboardEvent",
+    "Location",
+    "MediaQueryList",
+    "Navigator",
+    "ScrollIntoViewOptions",
+    "ScrollLogicalPosition",
+    "Window",
+]
+
 
 [lints]
 workspace = true
