@@ -6,8 +6,8 @@ use crate::app::{App, Readout};
 use crate::browser;
 use crate::stage::Stage;
 use crate::ui::*;
-use ascii_core::{ParamKind, ParamSpec, ParamValue, SPEED_MAX, SPEED_MIN};
-use ascii_experiments::REGISTRY;
+use ascii_core::{Category, ParamKind, ParamSpec, ParamValue, SPEED_MAX, SPEED_MIN};
+use ascii_experiments::in_category;
 use dioxus::prelude::*;
 use dioxus_web::WebEventExt;
 use wasm_bindgen::JsCast;
@@ -304,54 +304,40 @@ pub fn Page(query: String) -> Element {
     }
 }
 
-/// The experiments. On a narrow screen it scrolls sideways, and fades on the
-/// side where there is more.
+/// A button that names the current experiment and opens all of them, by
+/// category. The browser's own popover closes on Escape or a press outside.
 #[component]
 fn Menu(current: &'static str, sim: Sim) -> Element {
-    let mut nav = use_signal(|| None::<web_sys::Element>);
-    let mut more = use_signal(|| (false, false));
-    let mut look = move || {
-        if let Some(n) = nav.peek().as_ref() {
-            more.set((n.scroll_left() > 4, n.scroll_left() < n.scroll_width() - n.client_width() - 4));
-        }
-    };
     let style = if (sim.mode)() == "solid" { "&mode=solid" } else { "" };
-    let centre = |link: &web_sys::Element| {
-        let options = web_sys::ScrollIntoViewOptions::new();
-        options.set_block(web_sys::ScrollLogicalPosition::Nearest);
-        options.set_inline(web_sys::ScrollLogicalPosition::Center);
-        link.scroll_into_view_with_scroll_into_view_options(&options);
-    };
+    let groups = Category::ALL.map(|c| (c.title(), in_category(c).collect::<Vec<_>>()));
+    let (category, title) = groups
+        .iter()
+        .find_map(|(category, group)| Some((*category, group.iter().find(|r| r.meta.id == current)?.meta.title)))
+        .unwrap_or_default();
     rsx! {
-        nav {
-            id: "experiments",
-            "aria-label": "Experiments",
-            "data-more-left": more().0,
-            "data-more-right": more().1,
-            onmounted: move |e| {
-                nav.set(Some(e.as_web_event()));
-                if let Ok(Some(link)) = e.as_web_event().query_selector("[aria-current]") {
-                    centre(&link);
-                }
-                look();
-            },
-            onscroll: move |_| look(),
-            onresize: move |_| look(),
-            for e in REGISTRY {
-                a {
-                    key: "{e.meta.id}",
-                    href: "?exp={e.meta.id}{style}",
-                    "aria-current": if e.meta.id == current { "page" },
-                    class: "flex-none inline-flex items-center h-11 pointer-fine:h-9 px-3 rounded-md text-[15px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current]:bg-accent aria-[current]:text-accent-foreground outline-none focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-[3px]",
-                    // Not for a press: the link would move away before the
-                    // release, and no click would follow.
-                    onfocus: move |e| {
-                        let link = e.as_web_event().target().and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-                        if let Some(link) = link.filter(|l| l.matches(":focus-visible").unwrap_or(false)) {
-                            centre(&link);
+        nav { "aria-label": "Experiments",
+            Button { id: "menu", class: "h-11 pointer-fine:h-9 text-[15px] px-3", popovertarget: "experiments",
+                span { class: "text-muted-foreground", "{category}:" }
+                {title}
+                Icon { shape: Shape::ChevronDown }
+            }
+            div { id: "experiments", popover: "auto",
+                for (category , group) in groups.into_iter().filter(|(_, group)| !group.is_empty()) {
+                    section { key: "{category}",
+                        h2 { class: "px-3 py-2 text-sm font-medium text-muted-foreground", {category} }
+                        ul {
+                            for r in group {
+                                li { key: "{r.meta.id}",
+                                    a {
+                                        href: "?exp={r.meta.id}{style}",
+                                        "aria-current": if r.meta.id == current { "page" },
+                                        class: "flex items-center h-11 px-3 rounded-md text-[15px] font-medium whitespace-nowrap transition-colors hover:bg-accent aria-[current]:bg-accent",
+                                        {r.meta.title}
+                                    }
+                                }
+                            }
                         }
-                    },
-                    {e.meta.title}
+                    }
                 }
             }
         }

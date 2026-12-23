@@ -14,7 +14,7 @@ pub mod params;
 pub mod rng;
 pub mod runner;
 
-pub use experiment::{Experiment, ExperimentMeta, Metric, Registration, WorldRect};
+pub use experiment::{Category, Experiment, ExperimentMeta, Metric, Registration, WorldRect};
 pub use params::{ParamError, ParamKind, ParamSpec, ParamValue, ParamValues};
 pub use rng::Pcg32;
 pub use runner::{LIT, MAX_TICKS_PER_FRAME, Runner, SPEED_MAX, SPEED_MIN};

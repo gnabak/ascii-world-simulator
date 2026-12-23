@@ -66,7 +66,7 @@ pub fn ramp_index(v: f32, len: usize) -> usize { ... }
 2. Implement `Experiment`; keep `invariant()` honest and cheap.
 3. Write acceptance checks in `checks.rs` first, from the spec's acceptance criteria. Run them and watch them fail.
 4. Implement until `cargo run -p ascii-cli -- check <id>` passes.
-5. Add it to `REGISTRY` and `checks_for` in `src/lib.rs`. The conformance tests then cover it automatically.
+5. Add it to `REGISTRY`, with its category, and `checks_for` in `src/lib.rs`. The conformance tests then cover it automatically.
 6. `cargo xtask bless`, then `cargo xtask lock`, then `cargo xtask verify`.
 
 ## Pull requests
