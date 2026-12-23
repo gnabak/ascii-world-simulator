@@ -26,7 +26,9 @@ case_ owner crates/ascii-web/smoke.mjs
 case_ auto crates/ascii-core/src/lib.rs docs/reviews/pr-11-x.md
 case_ auto README.md contracts.lock Cargo.lock
 case_ auto crates/ascii-core/Cargo.toml
-case_ auto crates/ascii-web/www/main.js
+case_ owner crates/ascii-web/package.json
+case_ owner crates/ascii-web/package-lock.json
+case_ auto crates/ascii-web/src/page.rs crates/ascii-web/style/page.css
 case_ auto docs/AGENTS.md.bak my.github/x xCLAUDE.md notCargo.toml
 case_ auto Cargo.toml.bak crates/x.claude/y
 case_ auto ""

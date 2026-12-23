@@ -13,6 +13,9 @@ use ascii_render::{CellGrid, Invariant, Mode, Raster, View, encode, pixel_aspect
 /// Most ticks one frame may run. Extra backlog is dropped so a slow frame
 /// can never make the next one slower ("spiral of death").
 pub const MAX_TICKS_PER_FRAME: u32 = 8;
+/// Intensity from which a pixel is on, in modes where it is on or off.
+pub const LIT: f32 = 0.5;
+
 pub const SPEED_MIN: f64 = 0.1;
 pub const SPEED_MAX: f64 = 10.0;
 
@@ -180,13 +183,22 @@ impl Runner {
     #[requires((ascii_render::CELL_ASPECT_MIN..=ascii_render::CELL_ASPECT_MAX).contains(&cell_aspect))]
     #[ensures(|g: &CellGrid| g.cols() == cols && g.rows() == rows && g.invariant())]
     pub fn render(&self, cols: usize, rows: usize, mode: Mode, cell_aspect: f64) -> CellGrid {
+        let mut grid = CellGrid::new(cols, rows);
+        encode(&self.raster(cols, rows, mode, cell_aspect), mode, LIT, &mut grid);
+        grid
+    }
+
+    /// The pixels `render` turns into cells. A cell has one colour; here each
+    /// pixel has its own. Those at [`LIT`] and above are on.
+    #[requires(cols > 0 && rows > 0 && cols <= 1024 && rows <= 1024)]
+    #[requires((ascii_render::CELL_ASPECT_MIN..=ascii_render::CELL_ASPECT_MAX).contains(&cell_aspect))]
+    #[ensures(|r: &Raster| (r.width(), r.height()) == { let (pw, ph) = pixels_per_cell(mode); (cols * pw, rows * ph) })]
+    pub fn raster(&self, cols: usize, rows: usize, mode: Mode, cell_aspect: f64) -> Raster {
         let (pw, ph) = pixels_per_cell(mode);
         let mut raster = Raster::new(cols * pw, rows * ph);
         let w = self.exp.meta().world;
         let view = View::fit(w.x_min, w.x_max, w.y_min, w.y_max, cols * pw, rows * ph, pixel_aspect(mode, cell_aspect));
         self.exp.draw(&mut raster, &view);
-        let mut grid = CellGrid::new(cols, rows);
-        encode(&raster, mode, 0.5, &mut grid);
-        grid
+        raster
     }
 }

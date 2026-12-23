@@ -1,17 +1,16 @@
-//! Platform-independent state of the web page, tested natively. The
-//! `wasm_bindgen` wrapper in `lib.rs` only forwards calls.
+//! Platform-independent state of the web page, tested natively.
+//! [`crate::page`] shows it.
 
 use ascii_contracts::{ensures, requires};
 // `MAX_TICKS_PER_FRAME` is only used by a contract, which release builds leave out.
 #[cfg_attr(not(debug_assertions), allow(unused_imports))]
 use ascii_core::MAX_TICKS_PER_FRAME;
 use ascii_core::json::{json_num, json_str};
-use ascii_core::{ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
+use ascii_core::{ExperimentMeta, LIT, ParamKind, ParamValue, ParamValues, Runner, SPEED_MAX, SPEED_MIN};
 use ascii_experiments::{REGISTRY, find, runner};
-use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode};
-use std::fmt::Write as _;
+use ascii_render::{CELL_ASPECT_MAX, CELL_ASPECT_MIN, CellGrid, Mode, Raster, encode};
 
-/// Colour sentinel for "no colour" in the flat arrays handed to JavaScript.
+/// Colour sentinel for "no colour" in the flat arrays.
 pub const NO_COLOR: u32 = 0xFFFF_FFFF;
 
 /// Largest grid side, in cells, the page may ask for.
@@ -42,10 +41,19 @@ pub struct App {
     rows: usize,
     cell_aspect: f64,
     grid: CellGrid,
+    raster: Raster,
 }
 
 fn query_get<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     query.trim_start_matches('?').split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
+}
+
+/// One number beside the picture, ready to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Readout {
+    pub name: &'static str,
+    pub value: String,
+    pub unit: &'static str,
 }
 
 /// A metric for the HUD: whole numbers without decimals, others with 3, or 4
@@ -86,6 +94,7 @@ impl App {
             rows: 24,
             cell_aspect: 0.5,
             grid: CellGrid::new(80, 24),
+            raster: Raster::new(1, 1),
         };
         app.redraw();
         Ok(app)
@@ -143,12 +152,19 @@ impl App {
 
     /// Draw the current state at the current size and mode.
     pub fn redraw(&mut self) {
-        self.grid = self.runner.render(self.cols, self.rows, self.mode, self.cell_aspect);
+        self.raster = self.runner.raster(self.cols, self.rows, self.mode, self.cell_aspect);
+        self.grid = CellGrid::new(self.cols, self.rows);
+        encode(&self.raster, self.mode, LIT, &mut self.grid);
     }
 
     /// The last drawn frame.
     pub fn grid(&self) -> &CellGrid {
         &self.grid
+    }
+
+    /// The pixels of the last drawn frame, each with its own colour.
+    pub fn raster(&self) -> &Raster {
+        &self.raster
     }
 
     /// Code points of the frame, row-major: index `row * cols + col`.
@@ -294,12 +310,33 @@ impl App {
         )
     }
 
-    /// One line for the HUD: tick and the experiment's metrics.
+    /// The experiment on the page.
+    pub fn meta(&self) -> &'static ExperimentMeta {
+        self.runner.experiment().meta()
+    }
+
+    /// Current value of a parameter of this experiment.
+    pub fn param(&self, key: &str) -> Option<ParamValue> {
+        self.runner.params().get(key)
+    }
+
+    /// The numbers beside the picture: tick and the experiment's metrics.
+    pub fn readouts(&self) -> Vec<Readout> {
+        let tick = Readout { name: "tick", value: self.runner.tick().to_string(), unit: "" };
+        let metrics = self.runner.metrics().into_iter();
+        std::iter::once(tick)
+            .chain(metrics.map(|m| Readout { name: m.name, value: short(m.value), unit: m.unit }))
+            .collect()
+    }
+
+    /// The readouts in one line, for screen readers and tests.
     pub fn hud(&self) -> String {
-        let mut s = format!("tick {}", self.runner.tick());
-        for m in self.runner.metrics() {
-            let _ = write!(s, "   {} {}{}{}", m.name, short(m.value), if m.unit.is_empty() { "" } else { " " }, m.unit);
-        }
+        let parts: Vec<String> = self
+            .readouts()
+            .iter()
+            .map(|r| format!("{} {} {}", r.name, r.value, r.unit).trim_end().to_string())
+            .collect();
+        let mut s = parts.join("   ");
         if self.runner.paused() {
             s.push_str("   [paused]");
         }

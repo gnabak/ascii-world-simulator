@@ -1,0 +1,264 @@
+/* The page's styles, built by Tailwind from this file and the classes in src/.
+   Theme and slider are Rust/UI's (rust-ui.com, MIT, www/LICENSE-rust-ui.txt),
+   dark only: the simulations' colours are made for a dark background. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../src/*.rs";
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #0a0a0a; /* same as BACKGROUND in src/paint.rs: the picture has no frame */
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.77 0 0); /* Rust/UI has 0.708; 8.6:1 on --card */
+  --accent: oklch(0.371 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(0.56 0 0); /* Rust/UI has 15% white; 3.9:1 on --card */
+  --ring: oklch(0.708 0 0);
+  --slider-track: var(--input);
+
+  --pad: 16px;
+  --left: max(var(--pad), env(safe-area-inset-left));
+  --right: max(var(--pad), env(safe-area-inset-right));
+  --bar: calc(65px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 700px) {
+  :root { --pad: 24px; }
+}
+
+@theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html {
+    background: var(--background);
+    scroll-padding: 46vh 0 90px; /* tabbing leaves no control behind the picture or the bar */
+  }
+  body { background: var(--background); color: var(--foreground); color-scheme: dark; }
+  a:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+}
+
+/* ---- slider: Rust/UI's round one, with a 44px high touch area ---- */
+@layer components {
+  input[type="range"] {
+    --thumb-height: 0.75em;
+    --track-height: 0.125em;
+    --border-width: 2px;
+    --cut: calc((var(--thumb-height) - var(--track-height)) * 0.5 - 0.5px);
+    height: 44px;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    -webkit-appearance: none;
+    height: var(--thumb-height);
+    background: linear-gradient(var(--slider-track) 0 0) no-repeat center / 100% calc(var(--track-height) + 1px);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--thumb-height);
+    height: var(--thumb-height);
+    border-radius: var(--thumb-height);
+    background: var(--background);
+    /* The filled part of the track is the thumb's own shadow, cut to size. */
+    box-shadow: calc(-100vmax - var(--thumb-height)) 0 0 100vmax var(--primary), inset 0 0 0 var(--border-width) var(--primary);
+    clip-path: polygon(
+      100% -1px, 0.125em -1px, 0 var(--cut), -100vmax var(--cut), -100vmax calc(100% - var(--cut)),
+      0 calc(100% - var(--cut)), 0.125em 100%, calc(100% + 1px) calc(100% + 1px)
+    );
+  }
+  input[type="range"]::-moz-range-track,
+  input[type="range"]::-moz-range-progress {
+    height: calc(var(--track-height) + 1px);
+    border-radius: var(--track-height);
+    background: var(--slider-track);
+  }
+  input[type="range"]::-moz-range-progress { background: var(--primary); }
+  input[type="range"]::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb-height);
+    height: var(--thumb-height);
+    border: var(--border-width) solid var(--primary);
+    border-radius: 50%;
+    background: var(--background);
+  }
+}
+
+/* ---- layout: phone and upright tablet, one column ---- */
+@layer components {
+  header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding-top: env(safe-area-inset-top);
+    border-bottom: 1px solid var(--border);
+  }
+  header > a { display: flex; align-items: center; min-height: 48px; font-weight: 600; }
+  .brand { padding-left: var(--left); }
+  .source { padding: 0 var(--right) 0 16px; }
+  nav {
+    order: 1;
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 0 calc(var(--right) - 12px) 8px calc(var(--left) - 12px);
+    --fade: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+  }
+  nav::-webkit-scrollbar { display: none; }
+  nav[data-more-left="true"] { --fade-left: 56px; }
+  nav[data-more-right="true"] { --fade-right: 56px; }
+  nav:is([data-more-left="true"], [data-more-right="true"]) { -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+
+  .intro { padding: 16px var(--right) 12px var(--left); }
+  h1 { font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
+  #blurb { margin-top: 4px; max-width: 60ch; text-wrap: pretty; }
+  #error { margin-top: 12px; padding: 10px 12px; border: 1px solid #ff6467; border-radius: var(--radius); color: #ff9b9d; }
+
+  .stage { display: contents; }
+  #screen {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    display: block;
+    width: 100%;
+    /* --shape is the simulation's own width over height, from src/page.rs. */
+    height: min(100vw / var(--shape, 1.6), 42vh);
+    height: min(100vw / var(--shape, 1.6), 42svh);
+    border: solid var(--background);
+    border-width: 6px 12px; /* not padding: src/stage.rs measures inside the border */
+    background: var(--background);
+  }
+
+  /* Fixed cells: a number that grows never moves its neighbours. */
+  #hud {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+    gap: 8px 12px;
+    padding: 12px var(--right) 16px var(--left);
+  }
+  #hud .wide { grid-column: span 2; }
+  #hud dt { color: var(--muted-foreground); font-size: 14px; line-height: 1.3; }
+  #hud dd { font-size: 18px; line-height: 1.35; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #hud .minus { text-indent: -0.65em; } /* the sign hangs, so digits stay put */
+  #hud small { margin-left: 4px; color: var(--muted-foreground); font-size: 14px; font-weight: 400; }
+
+  .transport {
+    position: fixed;
+    z-index: 2;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: 1.15fr 0.9fr 1.1fr;
+    gap: 8px;
+    padding: 10px var(--right) calc(10px + env(safe-area-inset-bottom)) var(--left);
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
+
+  .controls { display: grid; gap: 12px; align-content: start; padding: 4px var(--right) calc(var(--bar) + 20px) var(--left); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 32px; }
+  .field { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; margin-top: 6px; }
+  .field > input[type="range"], .field > .wide { grid-column: 1 / -1; }
+
+  @media (max-width: 599px) {
+    #hud:has(> :nth-child(4):last-child):not(:has(.wide)) { grid-template-columns: 1fr 1fr; }
+  }
+  @media (min-width: 700px) {
+    h1 { font-size: 30px; }
+  }
+
+  /* ---- side by side: desktop, and a phone on its side ---- */
+  @media (min-width: 1000px), (min-width: 600px) and (orientation: landscape) {
+    #main { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
+    header { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 56px; }
+    nav { order: 0; grid-column: auto; align-items: center; padding: 0 8px; margin-left: 16px; }
+    main {
+      display: grid;
+      grid-template: auto 1fr / minmax(0, 1fr) clamp(300px, 30vw, 400px);
+      container-type: size;
+      overflow-y: auto;
+    }
+    .stage {
+      grid-area: 1 / 1 / 3 / 2;
+      position: sticky;
+      top: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto auto;
+      height: calc(100vh - 57px); /* before Safari 16 */
+      height: 100cqh;
+    }
+    /* The picture and the readouts share their left edge. */
+    #screen { position: static; border: 0; width: calc(100% - 24px - var(--left)); height: calc(100% - 24px); margin: 20px 24px 4px var(--left); }
+    .intro { padding: 24px var(--right) 16px 8px; }
+    .controls { padding: 0 var(--right) 24px 8px; }
+    .fields { grid-template-columns: 1fr; }
+    .transport { position: static; display: flex; padding: 4px 24px 24px var(--left); border: 0; }
+  }
+
+  /* A phone on its side: buttons beside the picture. */
+  @media (min-width: 600px) and (orientation: landscape) and (max-height: 500px) {
+    .stage { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); }
+    .transport {
+      grid-area: 1 / 1 / 3 / 2;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0 8px 0 max(12px, env(safe-area-inset-left));
+    }
+    .transport span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #screen { width: calc(100% - 24px); height: calc(100% - 4px); margin: 4px 12px 0; }
+    #hud { padding: 4px 12px 8px; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 0 8px; }
+    #hud dd { font-size: 16px; }
+    .intro { padding-top: 14px; }
+    h1 { font-size: 24px; }
+  }
+}
+
+/* Over the components' own sizes, which are utilities. */
+@layer utilities {
+  @media (min-width: 600px) and (orientation: landscape) and (max-height: 500px) {
+    .transport button { width: 52px; height: 52px; padding: 0; }
+  }
+  @media (max-width: 599px), (min-width: 600px) and (orientation: landscape) and (max-height: 500px) {
+    .transport kbd { display: none; } /* no room */
+  }
+  /* Forced colours drop backgrounds and shadows. */
+  @media (forced-colors: active) {
+    input[type="range"] { forced-color-adjust: none; --primary: Highlight; --slider-track: CanvasText; --background: Canvas; }
+    input:focus-visible, input:focus-visible + span, select:focus-visible, button:focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; }
+    input:checked + span { border: 3px solid Highlight; }
+    nav a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
+}
