@@ -23,7 +23,7 @@ await new Promise((done) => server.once("listening", done));
 const site = `http://127.0.0.1:${server.address().port}/`;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
 
-const MENU = [["Physics", "ball", "pendulum", "waves", "orbits"], ["Maths", "lorenz", "reaction"], ["AI", "swarm"], ["Algorithms", "a-star"]];
+const MENU = [["Physics", "ball", "pendulum", "waves", "orbits"], ["Maths", "lorenz", "reaction"], ["AI", "swarm"], ["Algorithms", "a-star", "sorting"]];
 const EXPERIMENTS = MENU.flatMap(([, ...ids]) => ids);
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 let checks = 0;

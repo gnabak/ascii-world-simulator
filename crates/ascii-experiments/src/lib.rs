@@ -12,6 +12,7 @@ pub mod lorenz;
 pub mod orbits;
 pub mod pendulum;
 pub mod reaction;
+pub mod sorting;
 pub mod swarm;
 pub mod waves;
 
@@ -28,6 +29,7 @@ pub static REGISTRY: &[Registration] = &[
     Registration { category: Category::Maths, meta: &reaction::META, build: reaction::Reaction::boxed },
     Registration { category: Category::Ai, meta: &swarm::META, build: swarm::Swarm::boxed },
     Registration { category: Category::Algorithms, meta: &a_star::META, build: a_star::AStar::boxed },
+    Registration { category: Category::Algorithms, meta: &sorting::META, build: sorting::Sorting::boxed },
 ];
 
 /// Acceptance checks per experiment id.
@@ -41,6 +43,7 @@ pub fn checks_for(id: &str) -> &'static [Check] {
         "reaction" => reaction::checks::CHECKS,
         "swarm" => swarm::checks::CHECKS,
         "a-star" => a_star::checks::CHECKS,
+        "sorting" => sorting::checks::CHECKS,
         _ => &[],
     }
 }
