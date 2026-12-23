@@ -21,14 +21,14 @@ The frame below is real output of `ascii-cli snapshot ball --tick 600 --size 48x
 
 ## Experiments
 
-| Id | What it shows |
-| --- | --- |
-| `ball` | Bouncing balls under gravity, losing speed at every bounce |
-| `pendulum` | Double pendulum: chaos, and how well each integrator keeps the energy |
-| `lorenz` | Lorenz attractor: tiny differences grow until the runs part |
-| `waves` | Wave tank: slits, interference, reflections and rain |
-| `orbits` | Planets under gravity: calm, colliding, in a figure eight or around two suns |
-| `reaction` | Reaction-diffusion: coral, dividing dots, mazes, holes and waves |
+| Id | Category | What it shows |
+| --- | --- | --- |
+| `ball` | Physics | Bouncing balls under gravity, losing speed at every bounce |
+| `pendulum` | Physics | Double pendulum: chaos, and how well each integrator keeps the energy |
+| `lorenz` | Maths | Lorenz attractor: tiny differences grow until the runs part |
+| `waves` | Physics | Wave tank: slits, interference, reflections and rain |
+| `orbits` | Physics | Planets under gravity: calm, colliding, in a figure eight or around two suns |
+| `reaction` | Maths | Reaction-diffusion: coral, dividing dots, mazes, holes and waves |
 
 ## Try it locally
 

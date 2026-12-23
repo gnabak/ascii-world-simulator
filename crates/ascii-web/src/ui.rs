@@ -23,7 +23,7 @@ pub fn Button(
     #[props(default)] variant: ButtonVariant,
     #[props(into, default)] class: String,
     #[props(extends = GlobalAttributes, extends = button)] attributes: Vec<Attribute>,
-    onclick: EventHandler<MouseEvent>,
+    #[props(default)] onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
     let look = match variant {

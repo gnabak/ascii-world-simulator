@@ -23,7 +23,8 @@ await new Promise((done) => server.once("listening", done));
 const site = `http://127.0.0.1:${server.address().port}/`;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
 
-const EXPERIMENTS = ["ball", "pendulum", "lorenz", "waves", "orbits", "reaction"];
+const MENU = [["Physics", "ball", "pendulum", "waves", "orbits"], ["Maths", "lorenz", "reaction"]];
+const EXPERIMENTS = MENU.flatMap(([, ...ids]) => ids);
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 let checks = 0;
 const check = (ok, what) => { checks++; if (!ok) throw new Error(what); };
@@ -50,6 +51,7 @@ async function visit(query, options, test) {
 // The tests below only queue up; they run four at a time.
 const queue = [];
 const on = (...visitArgs) => queue.push(() => visit(...visitArgs));
+const centre = async (page, css) => { const b = await page.locator(css).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 const settle = (page) => page.waitForTimeout(300); // the address follows after 150 ms
 const query = (page) => page.evaluate(() => location.search);
 const readouts = (page) => page.locator("#hud").innerText();
@@ -151,7 +153,8 @@ try {
     await page.locator("#style label").nth(1).click();
     const solid = await pixels(page);
     check(solid.lit >= round.lit && solid.colours < round.colours && solid.colours <= 8, `dots ${JSON.stringify({ round, solid })}`);
-    await page.click("nav a:nth-child(3)");
+    await page.click("#menu");
+    await page.click("#experiments a[href*=lorenz]");
     await page.waitForURL("**exp=lorenz*");
     await page.waitForSelector("#hud");
     check(await page.locator("#style input[value=solid]").isChecked(), "the menu dropped the style");
@@ -198,24 +201,29 @@ try {
     });
   }
 
-  // Every menu link opens by a tap, also one that is only partly in view.
-  for (const from of ["ball", "waves", "reaction"]) {
-    for (const [i, to] of EXPERIMENTS.entries()) {
-      if (from === to) continue;
-      on(`?exp=${from}`, PHONE, async (page) => {
-        const at = await page.evaluate((i) => {
-          const nav = document.querySelector("nav"), link = nav.children[i], n = nav.getBoundingClientRect();
-          let r = link.getBoundingClientRect();
-          if (r.left > n.right - 40) nav.scrollLeft += r.left - n.right + 50;
-          if (r.right < n.left + 40) nav.scrollLeft -= n.left + 50 - r.right;
-          r = link.getBoundingClientRect();
-          return { x: (Math.max(r.left, 0) + Math.min(r.right, n.right)) / 2, y: r.top + r.height / 2 };
-        }, i);
-        await page.touchscreen.tap(at.x, at.y);
-        await page.waitForURL(`**exp=${to}*`, { timeout: 5000 });
-      });
-    }
+  // The menu lists every experiment once, under its category, and each opens by a tap.
+  for (const to of EXPERIMENTS) {
+    on(`?exp=${to === "ball" ? "waves" : "ball"}`, PHONE, async (page) => {
+      const listed = await page.locator("#experiments section").evaluateAll((all) =>
+        all.map((s) => [s.querySelector("h2").textContent, ...[...s.querySelectorAll("a")].map((a) => new URL(a.href).searchParams.get("exp"))]));
+      same(listed, MENU, "menu");
+      await page.touchscreen.tap(...(await centre(page, "#menu")));
+      await page.touchscreen.tap(...(await centre(page, `#experiments a[href="?exp=${to}"]`)));
+      await page.waitForURL(`**exp=${to}*`, { timeout: 5000 });
+      await page.waitForSelector("#hud");
+      const group = MENU.find((g) => g.includes(to))[0];
+      same(await page.locator("#menu").innerText(), `${group}:\n${await page.locator("h1").innerText()}`, "menu button");
+    });
   }
+  // By keyboard: the button opens it, Tab reaches the links, Escape closes it.
+  on("?exp=ball", {}, async (page) => {
+    await page.locator("#menu").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    same(await page.evaluate(() => document.activeElement.textContent), "Bouncing balls", "first link");
+    await page.keyboard.press("Escape");
+    check(!(await page.locator("#experiments").isVisible()), "Escape left the menu open");
+  });
 
   // Layout: nothing sticks out, the buttons are in view, targets are large.
   for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [667, 375], [844, 390], [820, 1180], [1024, 768], [1280, 800], [1920, 1080]]) {
@@ -226,6 +234,9 @@ try {
         const b = await page.locator(`#${id}`).boundingBox();
         check(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `${size}: #${id} is out of view`);
       }
+      await page.click("#menu");
+      const m = await page.locator("#experiments").boundingBox();
+      check(m.x >= 0 && m.x + m.width <= width && m.y + m.height <= height, `${size}: the menu sticks out ${JSON.stringify(m)}`);
       const small = await page.locator("a, button, select, input[type=range], #style label").evaluateAll((all) =>
         all.map((e) => [e.id || e.textContent, e.getBoundingClientRect().height]).filter(([, h]) => h < 44));
       check(width >= 1000 || small.length === 0, `${size}: small targets ${JSON.stringify(small)}`);
