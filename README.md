@@ -1,6 +1,6 @@
 # ascii-world-simulator
 
-Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in braille.
+Physics and maths experiments rendered as text. Written in Rust, compiled to WebAssembly, and drawn on a canvas in braille or, by choice, solid dots.
 
 **Live:** https://gnabak.github.io/ascii-world-simulator/
 
