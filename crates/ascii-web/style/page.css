@@ -139,7 +139,8 @@
     top: calc(anchor(bottom) + 4px);
     left: var(--left);
     left: anchor(left);
-    /* On a small phone it scrolls instead of leaving the screen. */
+    /* On a small phone it scrolls instead of leaving the screen: 112px is
+       where it starts, below the button, and a margin. */
     max-width: calc(100vw - 32px);
     max-height: calc(100vh - 112px - env(safe-area-inset-top));
     max-height: calc(100dvh - 112px - env(safe-area-inset-top));

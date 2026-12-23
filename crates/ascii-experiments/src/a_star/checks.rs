@@ -14,6 +14,7 @@ pub static CHECKS: &[Check] = &[
     Check { name: "on a small map it finds the way you can count by hand", run: by_hand },
     Check { name: "up to pull 1 the way is always a shortest one", run: shortest },
     Check { name: "above pull 1 the way is at most pull times as long, and sometimes longer", run: rushing },
+    Check { name: "only above pull 1 is a square searched again, when a shorter way to it turns up", run: again },
     Check { name: "pull 0 searches evenly: every nearer square before any further one", run: evenly },
     Check { name: "on an open field A* searches only the straight way", run: open_field },
     Check { name: "in every scene A* searches less than pull 0", run: less_work },
@@ -151,6 +152,30 @@ fn rushing() -> CheckResult {
     Ok(())
 }
 
+fn again() -> CheckResult {
+    for name in ["rocks", "maze"] {
+        let mut repeats = 0;
+        for seed in 0..20 {
+            for pull in [0.0, 0.5, 1.0, 3.0] {
+                let mut w = world(name, pull, seed);
+                let mut ticks = 0;
+                while !w.search.found() && ticks < 10 * NX * NY {
+                    w.step(META.dt);
+                    ticks += 1;
+                }
+                let squares = (0..NX * NY).filter(|i| w.search.is_searched((i % NX, i / NX))).count();
+                let what = format!("{name}, seed {seed}, pull {pull}: {ticks} ticks, {squares} squares");
+                ensure(pull > 1.0 || ticks == squares, || format!("{what}: one was searched again"))?;
+                // The HUD counts the work, so a repeat counts too.
+                ensure(w.metrics()[0].value == ticks as f64, || format!("{what}: the HUD differs"))?;
+                repeats += ticks - squares;
+            }
+        }
+        ensure(repeats > 0, || format!("{name}: nothing was ever searched again"))?;
+    }
+    Ok(())
+}
+
 fn evenly() -> CheckResult {
     for name in SCENES {
         let mut w = world(name, 0.0, 3);
@@ -176,7 +201,7 @@ fn open_field() -> CheckResult {
     while !search.waiting().is_empty() && !search.found() {
         search.look_at_next(&map);
     }
-    let (searched, squares) = (search.count_searched(), search.way_back(&map).len());
+    let (searched, squares) = (search.turns(), search.way_back(&map).len());
     ensure(searched == squares && squares == 42, || format!("searched {searched} squares for a way of {squares}"))
 }
 
@@ -186,7 +211,7 @@ fn less_work() -> CheckResult {
             let [even, a_star] = [0.0, 1.0].map(|pull| {
                 let mut w = world(name, pull, seed);
                 find(&mut w);
-                w.search.count_searched()
+                w.search.turns()
             });
             ensure(a_star < even, || format!("{name}, seed {seed}: A* searched {a_star}, pull 0 {even}"))?;
         }
@@ -205,9 +230,7 @@ fn no_way() -> CheckResult {
     for _ in 0..20 {
         search.look_at_next(&map);
     }
-    ensure(search.count_searched() == 9 && search.waiting().is_empty(), || {
-        format!("searched {} of 9 squares", search.count_searched())
-    })
+    ensure(search.turns() == 9 && search.waiting().is_empty(), || format!("searched {} of 9 squares", search.turns()))
 }
 
 fn maps() -> CheckResult {
@@ -238,7 +261,7 @@ fn over_time() -> CheckResult {
     let begin = w.state();
     let mut searched = 0;
     while !w.search.found() {
-        ensure(w.search.count_searched() == searched, || format!("tick {searched}: not one square a tick"))?;
+        ensure(w.search.turns() == searched, || format!("tick {searched}: not one square a tick"))?;
         ensure(w.traced().is_empty(), || "a way is drawn before the goal is found".into())?;
         w.step(META.dt);
         searched += 1;
@@ -266,7 +289,7 @@ fn live_changes() -> CheckResult {
     w.set_param("pull", ParamValue::Float(0.0)).map_err(|e| format!("{e:?}"))?;
     ensure(w.map == map && w.state() == world("rocks", 0.0, 5).state(), || "a new pull did not start over".into())?;
     find(&mut w);
-    ensure(w.search.count_searched() > 100, || "the new pull is not used".into())?;
+    ensure(w.search.turns() > 100, || "the new pull is not used".into())?;
     w.set_param("scene", scene("maze")).map_err(|e| format!("{e:?}"))?;
     ensure(w.map != map && w.state() == world("maze", 0.0, 5).state(), || "a new scene did not start over".into())
 }

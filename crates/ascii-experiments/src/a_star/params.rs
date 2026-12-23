@@ -28,7 +28,7 @@ pub static PARAMS: &[ParamSpec] = &[
 pub static META: ExperimentMeta = ExperimentMeta {
     id: "a-star",
     title: "A* pathfinding",
-    blurb: "Finds the shortest way by looking first where the goal seems near. Goal pull 0 looks evenly all round; above 1 it rushes, and may miss it.",
+    blurb: "Finds the shortest way by looking first where the goal seems near. Goal pull 0 looks evenly all round; above 1 it rushes, and may take a longer way.",
     params: PARAMS,
     dt: 1.0 / 60.0,
     world: WorldRect { x_min: 0.0, x_max: NX as f64, y_min: 0.0, y_max: NY as f64 },

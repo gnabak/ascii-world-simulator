@@ -101,10 +101,10 @@ impl Experiment for AStar {
     }
 
     fn metrics(&self) -> Vec<Metric> {
-        // The first square of the way is the start, which takes no step.
+        // One less than its squares: standing on the start takes no step.
         let steps = self.search.way_back(&self.map).len().saturating_sub(1);
         vec![
-            Metric { name: "searched", value: self.search.count_searched() as f64, unit: "squares" },
+            Metric { name: "searched", value: self.search.turns() as f64, unit: "squares" },
             Metric { name: "way found", value: steps as f64, unit: "steps" },
             Metric { name: "shortest", value: self.shortest as f64, unit: "steps" },
         ]

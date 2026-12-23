@@ -29,6 +29,8 @@ pub struct Search {
     waiting: Vec<Square>,
     /// One per square.
     searched: Vec<bool>,
+    /// Squares searched so far. One that was searched twice counts twice.
+    turns: usize,
 }
 
 /// The guess at how far it is: the steps there would be if there were no
@@ -41,7 +43,7 @@ impl Search {
     pub fn new(map: &Map, pull: f64) -> Search {
         let mut notes = vec![None; NX * NY];
         notes[at(map.start)] = Some(Note { steps: 0, from: map.start });
-        Search { goal: map.goal, pull, notes, waiting: vec![map.start], searched: vec![false; NX * NY] }
+        Search { goal: map.goal, pull, notes, waiting: vec![map.start], searched: vec![false; NX * NY], turns: 0 }
     }
 
     /// The lower, the sooner a square is searched: the steps taken to it, plus
@@ -73,6 +75,7 @@ impl Search {
         let Some(here) = self.most_promising() else { return };
         self.waiting.retain(|&s| s != here);
         self.searched[at(here)] = true;
+        self.turns += 1;
         if here == self.goal {
             return;
         }
@@ -120,8 +123,9 @@ impl Search {
         self.searched[at(square)]
     }
 
-    pub fn count_searched(&self) -> usize {
-        self.searched.iter().filter(|&&s| s).count()
+    /// How much work the search was: see the field.
+    pub fn turns(&self) -> usize {
+        self.turns
     }
 
     /// Steps from the start to a square, by the best way so far.
@@ -134,6 +138,7 @@ impl Search {
         let note = |n: &Option<Note>| n.map_or([-1.0; 2], |n| [n.steps as f64, at(n.from) as f64]);
         let mut state: Vec<f64> = self.notes.iter().flat_map(note).collect();
         state.extend(self.searched.iter().map(|&s| f64::from(u8::from(s))));
+        state.push(self.turns as f64);
         state.extend(self.waiting.iter().map(|&s| at(s) as f64));
         state
     }
