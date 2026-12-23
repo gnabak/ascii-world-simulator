@@ -18,9 +18,23 @@
   <script type="module">
     // The page itself is Rust: src/page.rs.
     const wait = document.getElementById("wait");
-    import("./pkg/ascii_web.js").then((m) => m.default()).then(() => wait.remove(), (e) => {
-      wait.textContent = `The page failed to start: ${e.message ?? e}`;
+
+    // Just after an update the browser can hold old copies of some files, which
+    // do not work with the new ones. Get them all again, at most once a minute
+    // so that a page that is really broken does not reload forever.
+    async function refresh() {
+      if (Date.now() - sessionStorage.getItem("refreshed") < 60_000) return false;
+      sessionStorage.setItem("refreshed", Date.now());
+      const files = [location.href, "pkg/ascii_web.js", "pkg/ascii_web_bg.wasm", "style.css"];
+      await Promise.all(files.map((f) => fetch(f, { cache: "reload" }).then((r) => r.arrayBuffer())));
+      return true;
+    }
+
+    import("./pkg/ascii_web.js").then((m) => m.default()).then(() => wait.remove(), async (e) => {
       console.error(e);
+      // Fails without a connection, or where the browser blocks storage.
+      if (await refresh().catch(() => false)) return location.reload();
+      wait.textContent = `The page failed to start: ${e.message ?? e}`;
     });
   </script>
 </body>

@@ -9,8 +9,17 @@ import { chromium } from "playwright-core";
 const dist = resolve(process.argv[2] ?? "dist");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".woff2": "font/woff2" };
 const missing = [];
+const servedOld = new Set();
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, "http://x").pathname;
+  let path = new URL(req.url, "http://x").pathname;
+  // `/old-<file>/` is the same site just after an update: that file first
+  // comes in an old version, which the browser may keep for ten minutes.
+  const [, old, rest] = path.match(/^\/old-([^/]+)(\/.*)$/) ?? [];
+  if (old) path = rest;
+  if (old && path.endsWith(`/${old}`) && !servedOld.has(old)) {
+    servedOld.add(old);
+    return res.writeHead(200, { "content-type": TYPES[extname(path)], "cache-control": "max-age=600" }).end("old");
+  }
   try {
     const body = await readFile(join(dist, path === "/" ? "index.html" : path));
     res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(body);
@@ -181,6 +190,18 @@ try {
       await page.goto(site);
       await page.waitForFunction(() => document.getElementById("wait").textContent.includes("failed to start"), null, { timeout: 5000 })
         .catch(() => check(false, `no message without ${file}`));
+      await page.close();
+    });
+  }
+
+  // An old file kept from before an update is fetched again, without the reader doing anything.
+  for (const file of ["ascii_web.js", "ascii_web_bg.wasm"]) {
+    queue.push(async () => {
+      const page = await browser.newPage();
+      await page.goto(`${site}old-${file}/?exp=lorenz`);
+      await page.waitForSelector("#hud", { timeout: 10000 }).catch(() => check(false, `an old ${file} stops the page`));
+      check(servedOld.has(file), `no old ${file} was served`);
+      same(await page.locator("h1").innerText(), "Lorenz attractor", `the experiment after an old ${file}`);
       await page.close();
     });
   }
