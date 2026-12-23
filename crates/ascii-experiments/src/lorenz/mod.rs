@@ -8,7 +8,8 @@
 //! (the seed is not used).
 //!
 //! Where to read what:
-//! * `mod.rs` (here): the equations, the runs, and one step of time;
+//! * `mod.rs` (here): the equations, the runs, one step of time, and where a
+//!   point lands on the screen;
 //! * `params.rs`: the sliders and choices;
 //! * `draw.rs`: the picture;
 //! * `checks.rs`: what must be true of it all.
@@ -255,7 +256,7 @@ impl Experiment for Lorenz {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        self.paint(raster, view);
+        draw::draw(self, raster, view);
     }
 
     fn metrics(&self) -> Vec<Metric> {

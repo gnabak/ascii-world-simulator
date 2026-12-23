@@ -17,29 +17,29 @@ impl Lorenz {
         let (r, g, b) = (60.0 + 195.0 * x, 120.0 + 60.0 * x, 255.0 - 175.0 * x);
         Rgb::new((r * fade) as u8, (g * fade) as u8, (b * fade) as u8)
     }
+}
 
-    pub(super) fn paint(&self, raster: &mut Raster, view: &View) {
-        let px = |p: [f64; 3]| {
-            let (u, v) = self.project(p);
-            view.to_px(u, v)
-        };
-        // Trail: all above the 0.5 threshold so braille and half-block show
-        // it; age shows in the colour.
-        let n = self.trail.len().max(1) as f64;
-        for (i, (a, b)) in self.trail.iter().zip(self.trail.iter().skip(1)).enumerate() {
-            let age = (i + 1) as f64 / n;
-            let (pa, pb) = (px(a.p), px(b.p));
-            raster.stroke(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(self.color(b, age)));
-        }
-        // At least 0.75 px across each way, so a dot always lights its own
-        // pixel even where a cell is several world units tall (ramp mode).
-        let dot = |raster: &mut Raster, p: [f64; 3], r: f64, c: Rgb| {
-            let (x, y) = px(p);
-            raster.ellipse(x, y, (r * view.scale_x()).max(0.75), (r * view.scale_y()).max(0.75), 1.0, 0.8, Some(c));
-        };
-        for (i, r) in self.runs[1..].iter().enumerate() {
-            dot(raster, r.p, 0.6, GHOSTS[i % GHOSTS.len()]);
-        }
-        dot(raster, self.main(), 0.8, HEAD);
+pub(super) fn draw(lorenz: &Lorenz, raster: &mut Raster, view: &View) {
+    let px = |p: [f64; 3]| {
+        let (u, v) = lorenz.project(p);
+        view.to_px(u, v)
+    };
+    // Trail: all above the 0.5 threshold so braille and half-block show
+    // it; age shows in the colour.
+    let n = lorenz.trail.len().max(1) as f64;
+    for (i, (a, b)) in lorenz.trail.iter().zip(lorenz.trail.iter().skip(1)).enumerate() {
+        let age = (i + 1) as f64 / n;
+        let (pa, pb) = (px(a.p), px(b.p));
+        raster.stroke(pa.0, pa.1, pb.0, pb.1, (0.55 + 0.45 * age) as f32, Some(lorenz.color(b, age)));
     }
+    // At least 0.75 px across each way, so a dot always lights its own
+    // pixel even where a cell is several world units tall (ramp mode).
+    let dot = |raster: &mut Raster, p: [f64; 3], r: f64, c: Rgb| {
+        let (x, y) = px(p);
+        raster.ellipse(x, y, (r * view.scale_x()).max(0.75), (r * view.scale_y()).max(0.75), 1.0, 0.8, Some(c));
+    };
+    for (i, r) in lorenz.runs[1..].iter().enumerate() {
+        dot(raster, r.p, 0.6, GHOSTS[i % GHOSTS.len()]);
+    }
+    dot(raster, lorenz.main(), 0.8, HEAD);
 }

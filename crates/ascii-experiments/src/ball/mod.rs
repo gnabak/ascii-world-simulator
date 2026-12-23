@@ -142,7 +142,7 @@ impl Experiment for Ball {
     }
 
     fn draw(&self, raster: &mut Raster, view: &View) {
-        self.paint(raster, view);
+        draw::draw(self, raster, view);
     }
 
     fn metrics(&self) -> Vec<Metric> {

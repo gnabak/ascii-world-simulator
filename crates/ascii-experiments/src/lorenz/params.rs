@@ -59,6 +59,7 @@ pub static PARAMS: &[ParamSpec] = &[
         kind: ParamKind::Int { min: 0, max: MAX_GHOSTS as i64, default: 2 },
     },
     ParamSpec {
+        // In the order of `NUDGES` in `mod.rs`.
         key: "nudge",
         label: "Ghost offset",
         unit: "",
