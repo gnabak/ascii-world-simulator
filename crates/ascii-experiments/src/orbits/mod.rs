@@ -8,7 +8,7 @@
 //! Where to read what:
 //! * `mod.rs` (here): the bodies, gravity, mergers, and one step of time;
 //! * `scenes.rs`: the bodies each scene starts with;
-//! * `params.rs`: the scenes and sliders;
+//! * `params.rs`: the sliders and choices;
 //! * `draw.rs`: the picture;
 //! * `checks.rs`: what must be true of it all.
 

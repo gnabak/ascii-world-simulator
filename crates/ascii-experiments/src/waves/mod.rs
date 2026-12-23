@@ -6,8 +6,8 @@
 //! around the visible tank soaks up what leaves it.
 //!
 //! Where to read what:
-//! * `mod.rs` (here): the tank, and one step of the water;
-//! * `params.rs`: the scenes and sliders;
+//! * `mod.rs` (here): the tank and its scenes, and one step of the water;
+//! * `params.rs`: the sliders and choices;
 //! * `draw.rs`: the picture;
 //! * `checks.rs`: what must be true of it all.
 

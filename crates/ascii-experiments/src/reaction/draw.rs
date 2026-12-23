@@ -19,6 +19,7 @@ pub(super) fn draw(reaction: &Reaction, raster: &mut Raster, view: &View) {
             if !(0.0..NX as f64).contains(&x) || !(0.0..NY as f64).contains(&y) {
                 continue;
             }
+            // v at `COVERED` gives 0.5, the level that braille and half-block show.
             let s = reaction.v[at(x as usize, NY - 1 - y as usize)] / (2.0 * COVERED);
             raster.plot(cx, cy, s.min(1.0) as f32, Some(color(s)));
         }
