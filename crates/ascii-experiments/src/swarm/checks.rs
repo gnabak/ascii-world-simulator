@@ -367,5 +367,9 @@ fn renders() -> CheckResult {
     let mut raster = Raster::new(320, 200);
     s.draw(&mut raster, &View::fit(-1.6, 1.6, -1.0, 1.0, 320, 200, 1.0));
     let (behind, ahead) = (raster.get(156, 100), raster.get(163, 100));
-    ensure(behind > 0.5 && ahead == 0.0, || format!("lit {behind} behind the head and {ahead} ahead of it"))
+    ensure(behind > 0.5 && ahead == 0.0, || format!("lit {behind} behind the head and {ahead} ahead of it"))?;
+    let (head, tail) = (raster.color_at(160, 100), raster.color_at(156, 100));
+    ensure(head == Some(FLOCK_COLOURS[0]) && tail.is_some_and(|c| c.g < 180), || {
+        format!("the head is {head:?} and the tail {tail:?}")
+    })
 }

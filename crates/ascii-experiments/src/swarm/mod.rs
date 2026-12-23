@@ -125,7 +125,8 @@ impl Swarm {
         push
     }
 
-    /// The hawk flies at the bird nearest to it. It never catches one.
+    /// The hawk flies at the bird nearest to it. Nothing happens when it
+    /// reaches one.
     fn push_on_hawk(&self, hawk: Bird) -> Vec2 {
         let ways = self.birds.iter().map(|b| minus(b.position, hawk.position));
         let nearest = ways.min_by(|a, b| length(*a).total_cmp(&length(*b))).unwrap_or([0.0; 2]);
